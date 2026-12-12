@@ -1,0 +1,39 @@
+name: Publish Click Tamer v0.3.9
+on:
+  push:
+    branches: [publish-v039]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Verify both archives and publish v0.3.9
+        run: |
+          set -euo pipefail
+          win=ClickTamer-0.3.9-Windows-x64.zip
+          mac=ClickTamer-macOS-Universal-Preview.zip
+          gh api "repos/$GH_REPO/git/blobs/20b331928647acc1c8870649d99c72e4051f36f4" --jq .content | base64 -d > "$win"
+          echo "d49b2097c11431b1aa8609f02927e225f1585c69fbe0fd9c642be47d6d386102  $win" | sha256sum -c -
+          test "$(gh run view 49020209134 --json headSha,conclusion --jq '.headSha + ":" + .conclusion')" = "2e4f645ed0bd56eb445ac71a8efec723c7193b30:success"
+          gh run download 49020209134 --name ClickTamer-macOS-Universal
+          unzip -tq "$mac"
+          unzip -tq "$win"
+          sha256sum "$mac" "$win"
+          cat > notes.md <<'END'
+          Each emphasis band now has dedicated frequency, gain and Q knobs below the graph. The audio processing and shelf Q scale are unchanged from v0.3.8.
+
+          - Hold Ctrl (Control on Mac) and drag a graph point up or down to adjust Q without moving the band.
+          - Add Shift for finer adjustments.
+          - Ctrl+double-click a graph point to reset Q.
+
+          ![Click Tamer with the new emphasis knobs](https://raw.githubusercontent.com/raphael-foliveira/click-tamer/v0.3.9/docs/click-tamer-eq.png)
+
+          The Universal macOS build is a preview for Apple Silicon and Intel. It is ad-hoc signed and has not been notarized.
+          END
+          gh release create v0.3.9 "$win" "$mac" --target 2e4f645ed0bd56eb445ac71a8efec723c7193b30 --title 'Click Tamer v0.3.9 – EQ knobs and Ctrl+drag for Q' --notes-file notes.md
+          gh release view v0.3.9 --json url,isDraft,assets --jq '{url,isDraft,assets:[.assets[]|{name,digest,size}]}'
