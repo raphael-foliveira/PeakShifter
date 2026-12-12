@@ -15,7 +15,7 @@ using namespace Gdiplus;
 namespace click {
 namespace {
 
-constexpr int width = 600, height = 582;
+constexpr int width = 600, height = 618;
 constexpr wchar_t windowClass[] = L"ClickTamerEditor_2C771D4E";
 const ViewRect initialRect(0, 0, width, height);
 const Color chassis(32, 42, 42), rail(35, 47, 48), railEdge(74, 88, 87);
@@ -45,8 +45,9 @@ constexpr std::array<const wchar_t*, 4> typeNames {L"Off", L"Low shelf", L"Bell"
 constexpr float modeRow = 211, responseTop = 248;
 constexpr float plotLeft = 55, plotTop = responseTop + 48, plotWidth = 509, plotHeight = 151;
 constexpr int plotRangeDb = static_cast<int>(2 * bandGainLimitDb);
-constexpr float bandRow = responseTop + 222, controlHeight = 30;
-constexpr float cutTop = responseTop + 263, cutCenterY = cutTop + 29;
+constexpr float bandRow = responseTop + 235, controlHeight = 30;
+constexpr float eqCenterY = bandRow + 10;
+constexpr float cutTop = responseTop + 299, cutCenterY = cutTop + 29;
 const RectF emphasisSwitch(113, responseTop + 9, 52, 25);
 struct CutKnob { Parameter id; float x; const wchar_t* name; };
 constexpr CutKnob cutKnobs[] {{hpFreq, 162, L"High-pass"}, {lpFreq, 438, L"Low-pass"}};
@@ -59,8 +60,8 @@ bool stepped(unsigned id)
 
 struct ControlBox { Parameter id; float x, y, width; };
 constexpr std::array<ControlBox, 8> eqBoxes {{
-    {aType, 49, bandRow, 83}, {aFreq, 137, bandRow, 56}, {aGain, 198, bandRow, 47}, {aQ, 250, bandRow, 46},
-    {bType, 328, bandRow, 83}, {bFreq, 416, bandRow, 56}, {bGain, 477, bandRow, 47}, {bQ, 529, bandRow, 46}
+    {aType, 43, bandRow, 82}, {aFreq, 127, bandRow, 58}, {aGain, 185, bandRow, 60}, {aQ, 245, bandRow, 53},
+    {bType, 323, bandRow, 82}, {bFreq, 407, bandRow, 58}, {bGain, 465, bandRow, 60}, {bQ, 525, bandRow, 53}
 }};
 
 void label(Graphics& canvas, const wchar_t* value, float x, float y, float w, float h,
@@ -281,9 +282,12 @@ private:
                 if (graphBand >= 0) {
                     SetFocus(hwnd);
                     const auto band = bands[graphBand];
-                    focused = band.gain;
+                    const bool editQ = (w & MK_CONTROL) != 0;
+                    focused = editQ ? band.q : band.gain;
                     if (message == WM_LBUTTONDBLCLK) {
-                        edit(band.gain, normalized(band.gain, 0.0));
+                        edit(focused, defaults[focused]);
+                    } else if (editQ) {
+                        beginKnobDrag(hwnd, band.q, mouseY);
                     } else {
                         draggedBand = graphBand;
                         grabX = logicalX(mouseX);
@@ -319,11 +323,7 @@ private:
                 } else if (message == WM_LBUTTONDBLCLK) {
                     edit(id, defaults[id]);
                 } else {
-                    dragging = id;
-                    lastY = GET_Y_LPARAM(l);
-                    dragValue = controller->getParamNormalized(id);
-                    controller->beginEdit(id);
-                    SetCapture(hwnd);
+                    beginKnobDrag(hwnd, id, mouseY);
                 }
                 invalidate();
                 return 0;
@@ -420,7 +420,9 @@ private:
             if (std::hypot(px - cut.x, py - cutCenterY) <= 24)
                 return cut.id;
         for (const auto& box : eqBoxes) {
-            if (px >= box.x && px <= box.x + box.width && py >= box.y && py <= box.y + controlHeight)
+            const bool inside = stepped(box.id) ? py >= box.y && py <= box.y + controlHeight
+                                                : py >= eqCenterY - 24 && py <= eqCenterY + 44;
+            if (inside && px >= box.x && px < box.x + box.width)
                 return enabled(box.id) ? static_cast<int>(box.id) : -1;
         }
         if (py >= modeRow && py <= modeRow + 31) {
@@ -538,6 +540,15 @@ private:
         controller->endEdit(id);
     }
 
+    void beginKnobDrag(HWND hwnd, int id, int y)
+    {
+        dragging = id;
+        lastY = y;
+        dragValue = controller->getParamNormalized(id);
+        controller->beginEdit(id);
+        SetCapture(hwnd);
+    }
+
     void endDrag()
     {
         if (draggedBand >= 0) {
@@ -633,7 +644,7 @@ private:
         const bool highPass = cutEnabled(hpFreq, displayed[hpFreq]);
         const bool lowPass = cutEnabled(lpFreq, displayed[lpFreq]);
         const bool showCuts = highPass || lowPass;
-        finish(canvas, RectF(areaX, responseTop, areaWidth, 259), 9, Color(41, 56, 56), Color(29, 43, 45), railEdge);
+        finish(canvas, RectF(areaX, responseTop, areaWidth, cutTop - responseTop - 4), 9, Color(41, 56, 56), Color(29, 43, 45), railEdge);
         label(canvas, L"Emphasis", 27, responseTop + 6, 86, 31, 15, paper, true);
         const bool switchLit = emphasisActive && !off;
         rounded(canvas, emphasisSwitch.X, emphasisSwitch.Y, emphasisSwitch.Width, emphasisSwitch.Height,
@@ -707,7 +718,7 @@ private:
             const auto p = bandPoint(i);
             const Color node = off ? muted : (i == 0 ? mint : Color(241, 204, 143));
             const bool selected = draggedBand == static_cast<int>(i) ||
-                (hasFocus && (focused == bands[i].gain || focused == bands[i].frequency));
+                (hasFocus && (focused == bands[i].gain || focused == bands[i].frequency || focused == bands[i].q));
             if (selected) {
                 Pen focus(node, 1.f);
                 canvas.DrawEllipse(&focus, p.X - 11, p.Y - 11, 22.f, 22.f);
@@ -719,8 +730,10 @@ private:
 
         label(canvas, L"A", 27, bandRow, 19, controlHeight, 13, emphasisActive ? mint : muted, true);
         label(canvas, L"B", 306, bandRow, 19, controlHeight, 13, emphasisActive ? amber : muted, true);
+        Pen divider(railEdge, 1.f);
+        canvas.DrawLine(&divider, 300.f, eqCenterY - 19, 300.f, eqCenterY + 36);
         for (const auto& box : eqBoxes)
-            drawEqControl(canvas, box, hasFocus);
+            drawEqControl(canvas, box, hasFocus, off, box.id < bType ? mint : amber);
 
         finish(canvas, RectF(16, cutTop, 568, 58), 9, Color(46, 60, 59), Color(36, 49, 49), railEdge);
         label(canvas, L"Filters", 27, cutTop, 90, 58, 13, paper, true);
@@ -743,13 +756,21 @@ private:
         }
     }
 
-    void drawEqControl(Graphics& canvas, const ControlBox& box, bool hasFocus)
+    void drawEqControl(Graphics& canvas, const ControlBox& box, bool hasFocus, bool off, Color tint)
     {
         const unsigned id = box.id;
         const bool usable = enabled(id);
         const bool focusedBox = usable && hasFocus && focused == static_cast<int>(id);
-        rounded(canvas, box.x, box.y, box.width, controlHeight, 7,
-                Color(23, 36, 38), focusedBox ? mint : railEdge);
+        if (stepped(id)) {
+            rounded(canvas, box.x, box.y, box.width, controlHeight, 7,
+                    Color(23, 36, 38), focusedBox ? tint : railEdge);
+        } else {
+            const auto saved = canvas.Save();
+            canvas.TranslateTransform(box.x + box.width / 2, eqCenterY);
+            canvas.ScaleTransform(0.42f, 0.42f);
+            knob(canvas, 0, 0, static_cast<float>(displayed[id]), focusedBox, off || !usable, tint);
+            canvas.Restore(saved);
+        }
         wchar_t value[32] {};
         const double amount = plain(id, displayed[id]);
         if (id == aType || id == bType) {
@@ -758,14 +779,15 @@ private:
             if (usable) swprintf_s(value, L"Q %.2f", amount);
             else swprintf_s(value, L"Q —");
         } else if (id == aGain || id == bGain) {
-            swprintf_s(value, L"%+.1f", amount);
+            swprintf_s(value, L"%+.1f dB", amount);
         } else if (amount >= 1000.0) {
             swprintf_s(value, L"%.2fk", amount / 1000.0);
         } else {
             swprintf_s(value, L"%.0f Hz", amount);
         }
-        label(canvas, value, box.x, box.y, box.width, controlHeight, 12,
-              usable ? paper : Color(133, 155, 150), focusedBox, true);
+        label(canvas, value, box.x, stepped(id) ? box.y : eqCenterY + 24, box.width,
+              stepped(id) ? controlHeight : 19, stepped(id) ? 12.f : 11.f,
+              usable && !off ? (stepped(id) ? paper : tint) : Color(133, 155, 150), focusedBox, true);
     }
 
     void draw(HDC dc)

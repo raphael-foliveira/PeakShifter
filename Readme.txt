@@ -1,4 +1,4 @@
-Click Tamer 0.3.8
+Click Tamer 0.3.9
 Windows x64 VST3 audio effect
 
 INSTALL
@@ -56,7 +56,9 @@ peak and dip around the shelf frequency. Switching types keeps the Q.
 
 Drag A or B horizontally for frequency and vertically for gain. Shift
 slows the move, and double-clicking a point resets that band's gain to
-0 dB. You can also drag or scroll the numeric fields beneath the graph.
+0 dB. Hold Ctrl (Control on Mac) before dragging a graph point up to
+raise Q or down to lower it. Ctrl+double-click resets Q. The knobs
+beneath the graph adjust frequency, gain and Q for each band.
 The solid line shows the pre-emphasis EQ. The dashed shadow is the
 matching inverse after clipping. These are filter curves, so they stay
 fixed as input level changes.

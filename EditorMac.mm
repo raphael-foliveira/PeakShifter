@@ -10,7 +10,7 @@ using namespace Steinberg::Vst;
 using namespace click;
 
 namespace {
-constexpr int width = 600, height = 582;
+constexpr int width = 600, height = 618;
 const ViewRect editorRect(0, 0, width, height);
 const NSRect graph = {{55, 269}, {510, 164}};
 constexpr double graphRange = 2 * bandGainLimitDb;
@@ -58,7 +58,8 @@ void line(NSPoint a, NSPoint b, NSColor* ink)
     NSTimer* _timer;
     int _draggedBand;
     NSPoint _grab;
-    double _grabFreq, _grabGain;
+    double _grabFreq, _grabGain, _grabQ;
+    BOOL _editingQ;
     double _rate;
     NSInteger _light;
     NSTimeInterval _holdUntil;
@@ -83,10 +84,10 @@ void line(NSPoint a, NSPoint b, NSColor* ink)
     [self addSegments:oversampling names:@[@"Off", @"2×", @"4×"] frame:NSMakeRect(291, 204, 168, 24)];
     [self addSegments:bypass names:@[@"Active", @"Bypass"] frame:NSMakeRect(466, 204, 111, 24)];
     [self addSegments:emphasisOn names:@[@"Off", @"On"] frame:NSMakeRect(111, 239, 105, 23)];
-    [self addBand:0 x:53];
-    [self addBand:1 x:313];
-    [self addSlider:hpFreq label:@"High-pass" x:114 y:540 length:170];
-    [self addSlider:lpFreq label:@"Low-pass" x:388 y:540 length:170];
+    [self addBand:0 x:42];
+    [self addBand:1 x:322];
+    [self addSlider:hpFreq label:@"High-pass" x:114 y:576 length:170];
+    [self addSlider:lpFreq label:@"Low-pass" x:388 y:576 length:170];
 
     _controller->pollClipReduction();
     [self refresh];
@@ -120,14 +121,36 @@ void line(NSPoint a, NSPoint b, NSColor* ink)
     [self registerControl:control forParameter:id];
 }
 
+- (void)addBandKnob:(click::Parameter)id label:(NSString*)label center:(CGFloat)x tint:(NSColor*)tint
+{
+    NSSlider* dial = [[NSSlider alloc] initWithFrame:NSMakeRect(x - 21, 462, 42, 42)];
+    dial.sliderType = NSSliderTypeCircular;
+    dial.minValue = 0;
+    dial.maxValue = 1;
+    dial.continuous = YES;
+    [dial setAccessibilityLabel:label];
+    [self registerControl:dial forParameter:id];
+    NSTextField* readout = [NSTextField labelWithString:@""];
+    readout.font = [NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightMedium];
+    readout.textColor = tint;
+    readout.alignment = NSTextAlignmentCenter;
+    readout.frame = NSMakeRect(x - 29, 508, 58, 18);
+    _readouts[@(id)] = readout;
+    [self addSubview:readout];
+}
+
 - (void)addBand:(unsigned)index x:(CGFloat)x
 {
     const auto ids = bands[index];
-    NSPopUpButton* menu = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(x, 461, 106, 25) pullsDown:NO];
+    NSPopUpButton* menu = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(x, 471, 88, 25) pullsDown:NO];
+    menu.font = [NSFont systemFontOfSize:11];
     [menu addItemsWithTitles:@[@"Off", @"Low shelf", @"Bell", @"High shelf"]];
     [menu setAccessibilityLabel:index ? @"Band B type" : @"Band A type"];
     [self registerControl:menu forParameter:ids.type];
-    [self addSlider:ids.q label:index ? @"Band B Q" : @"Band A Q" x:x + 127 y:463 length:109];
+    NSColor* tint = index ? color(.97,.75,.49) : color(.61,.93,.83);
+    [self addBandKnob:ids.frequency label:(index ? @"Band B frequency" : @"Band A frequency") center:x + 116 tint:tint];
+    [self addBandKnob:ids.gain label:(index ? @"Band B gain" : @"Band A gain") center:x + 174 tint:tint];
+    [self addBandKnob:ids.q label:(index ? @"Band B Q" : @"Band A Q") center:x + 232 tint:tint];
 }
 
 - (void)registerControl:(NSControl*)control forParameter:(click::Parameter)id
@@ -182,8 +205,17 @@ void line(NSPoint a, NSPoint b, NSColor* ink)
             control.doubleValue = values[id];
         }
     }
-    for (const auto& ids : bands)
-        [_controls[@(ids.q)] setEnabled:enabled && bandType(values[ids.type]) != BandType::off];
+    for (const auto& ids : bands) {
+        const bool active = enabled && bandType(values[ids.type]) != BandType::off;
+        for (auto id : {ids.frequency, ids.gain, ids.q}) {
+            [_controls[@(id)] setEnabled:active];
+            _readouts[@(id)].alphaValue = active ? 1 : 0.45;
+        }
+        const double hz = plain(ids.frequency, values[ids.frequency]);
+        _readouts[@(ids.frequency)].stringValue = hz >= 1000
+            ? [NSString stringWithFormat:@"%.2fk", hz / 1000] : [NSString stringWithFormat:@"%.0f Hz", hz];
+        _readouts[@(ids.gain)].stringValue = [NSString stringWithFormat:@"%+.1f dB", plain(ids.gain, values[ids.gain])];
+    }
     _readouts[@(threshold)].stringValue = [NSString stringWithFormat:@"Threshold  %.1f dBFS", plain(threshold, values[threshold])];
     _readouts[@(output)].stringValue = [NSString stringWithFormat:@"Output  %+.1f dB", plain(output, values[output])];
     for (auto id : {aQ, bQ})
@@ -294,9 +326,9 @@ void line(NSPoint a, NSPoint b, NSColor* ink)
             caption(i ? @"B" : @"A", pt.x - 3.5, pt.y - 7, color(.06,.15,.14), 10);
         }
     }
-    caption(@"A", 30, 468, mint);
-    caption(@"B", 291, 468, amber);
-    caption(@"Filters", 31, 543, text);
+    caption(@"A", 26, 476, mint);
+    caption(@"B", 306, 476, amber);
+    caption(@"Filters", 31, 579, text);
 }
 
 - (void)mouseDown:(NSEvent*)event
@@ -315,6 +347,17 @@ void line(NSPoint a, NSPoint b, NSColor* ink)
     }
     if (_draggedBand < 0) return;
     const auto ids = bands[_draggedBand];
+    _editingQ = (event.modifierFlags & NSEventModifierFlagControl) != 0;
+    if (_editingQ) {
+        _grabQ = _values[ids.q];
+        _controller->beginEdit(ids.q);
+        if (event.clickCount == 2) {
+            [self setParameter:ids.q value:defaults[ids.q]];
+            [self finishDrag];
+            [self refresh];
+        }
+        return;
+    }
     _grabFreq = _values[ids.frequency];
     _grabGain = _values[ids.gain];
     _controller->beginEdit(ids.frequency);
@@ -331,6 +374,12 @@ void line(NSPoint a, NSPoint b, NSColor* ink)
     if (_draggedBand < 0) return;
     const auto ids = bands[_draggedBand];
     const auto point = [self convertPoint:event.locationInWindow fromView:nil];
+    if (_editingQ) {
+        const double range = event.modifierFlags & NSEventModifierFlagShift ? 900.0 : 160.0;
+        [self setParameter:ids.q value:_grabQ + (_grab.y - point.y) / range];
+        [self refresh];
+        return;
+    }
     const double fine = event.modifierFlags & NSEventModifierFlagShift ? 0.2 : 1;
     const bool bell = bandType(_values[ids.type]) == BandType::bell;
     [self setParameter:ids.frequency value:_grabFreq + (point.x - _grab.x) * fine / NSWidth(graph)];
@@ -342,12 +391,34 @@ void line(NSPoint a, NSPoint b, NSColor* ink)
 {
     if (_draggedBand < 0) return;
     const auto ids = bands[_draggedBand];
-    _controller->endEdit(ids.frequency);
-    _controller->endEdit(ids.gain);
+    if (_editingQ) {
+        _controller->endEdit(ids.q);
+        _editingQ = NO;
+    } else {
+        _controller->endEdit(ids.frequency);
+        _controller->endEdit(ids.gain);
+    }
     _draggedBand = -1;
 }
 
 - (void)mouseUp:(NSEvent*)event { [self finishDrag]; }
+
+// AppKit can route Control-click through the secondary mouse handlers.
+- (void)rightMouseDown:(NSEvent*)event
+{
+    if (event.modifierFlags & NSEventModifierFlagControl) [self mouseDown:event];
+    else [super rightMouseDown:event];
+}
+- (void)rightMouseDragged:(NSEvent*)event
+{
+    if (_editingQ) [self mouseDragged:event];
+    else [super rightMouseDragged:event];
+}
+- (void)rightMouseUp:(NSEvent*)event
+{
+    if (_editingQ) [self finishDrag];
+    else [super rightMouseUp:event];
+}
 
 - (void)stop
 {
