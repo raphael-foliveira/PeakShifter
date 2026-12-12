@@ -1,4 +1,4 @@
-Click Tamer 0.3.7
+Click Tamer 0.3.8
 Windows x64 VST3 audio effect
 
 INSTALL
@@ -50,7 +50,9 @@ keeping both bands' settings and the high-pass and low-pass filters.
 Band A defaults to a low shelf at 250 Hz and band B to a high shelf at
 3.50 kHz. Both start at 0 dB. Each band can be Off, Low Shelf, Bell,
 or High Shelf, with ±24 dB gain and a range of 20 Hz to 20 kHz.
-Bell bands also have Q, which controls how wide the adjustment is.
+Q (0.25 to 8.00) sets bell width or shelf resonance. Shelves start at
+Q 0.71 (rounded). Lower Q gives a gentler transition. Higher Q adds a
+peak and dip around the shelf frequency. Switching types keeps the Q.
 
 Drag A or B horizontally for frequency and vertically for gain. Shift
 slows the move, and double-clicking a point resets that band's gain to

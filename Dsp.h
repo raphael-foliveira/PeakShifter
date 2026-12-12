@@ -17,8 +17,8 @@ inline double fromLog(double n, double lo, double hi) { return lo * std::pow(hi 
 inline double toLog(double x, double lo, double hi) { return std::log(std::max(lo, x) / lo) / std::log(hi / lo); }
 inline const std::array<double, parameterCount> defaults {
     6.0 / 18.0, 27.0 / 36.0, 0.5041489057958163, 0.5, 0.0, 1.0, 0.0,
-    1.0, 1.0 / 3.0, 0.5, toLog(250, 20, 20000), toLog(1, 0.25, 8),
-    1.0, 0.5, toLog(3500, 20, 20000), toLog(1, 0.25, 8),
+    1.0, 1.0 / 3.0, 0.5, toLog(250, 20, 20000), toLog(std::sqrt(0.5), 0.25, 8),
+    1.0, 0.5, toLog(3500, 20, 20000), toLog(std::sqrt(0.5), 0.25, 8),
     0.0, 0.0, 0.0, 1.0, 1.0
 };
 
@@ -76,18 +76,7 @@ inline double normalized(unsigned id, double value)
     }
 }
 
-struct Shelf {
-    double b0 = 1.0, b1 = 0.0, a1 = 0.0;
-};
-
 inline double gain(double db) { return std::pow(10.0, db / 20.0); }
-
-inline Shelf makeShelf(double rate, double hz, double boost)
-{
-    const double g = gain(boost);
-    const double k = std::sqrt(g) * std::tan(pi * hz / rate);
-    return { (g + k) / (1.0 + k), (k - g) / (1.0 + k), (k - 1.0) / (1.0 + k) };
-}
 
 enum class BandType : unsigned { off, lowShelf, bell, highShelf };
 
@@ -105,11 +94,20 @@ struct Biquad {
     }
 };
 
-inline Biquad shelfSection(double rate, double hz, double db, bool low)
+inline Biquad shelfSection(double rate, double hz, double db, double q, bool low)
 {
-    const Shelf shelf = makeShelf(rate, hz, low ? -db : db);
-    const double scale = low ? gain(db) : 1.0;
-    return {shelf.b0 * scale, shelf.b1 * scale, 0.0, shelf.a1, 0.0};
+    // Bilinear shelf with equal pole and zero Q. The midpoint stays at db/2.
+    const double A = std::sqrt(gain(db));
+    const double k = std::tan(pi * hz / rate);
+    const double damping = std::sqrt(A) * k / q;
+    const double lo = low ? A : 1.0;
+    const double hi = low ? 1.0 : A;
+    const double num = lo * k * k;
+    const double den = hi * k * k;
+    const double scale = 1.0 / (lo + den + damping);
+    return {A * (hi + num + damping) * scale, 2.0 * A * (num - hi) * scale,
+            A * (hi + num - damping) * scale, 2.0 * (den - lo) * scale,
+            (lo + den - damping) * scale};
 }
 
 inline Biquad bellSection(double rate, double hz, double db, double q)
@@ -168,10 +166,11 @@ inline EmphasisFilters emphasisFilters(double rate, Oversampling mode, const Val
         const auto type = bandType(values[ids.type]);
         const double hz = std::min(plain(ids.frequency, values[ids.frequency]), maxHz);
         const double db = plain(ids.gain, values[ids.gain]);
+        const double q = plain(ids.q, values[ids.q]);
         if (type == BandType::bell)
-            filters.sections[i] = bellSection(internalRate, hz, db, plain(ids.q, values[ids.q]));
+            filters.sections[i] = bellSection(internalRate, hz, db, q);
         else if (type != BandType::off)
-            filters.sections[i] = shelfSection(internalRate, hz, db, type == BandType::lowShelf);
+            filters.sections[i] = shelfSection(internalRate, hz, db, q, type == BandType::lowShelf);
     }
     return filters;
 }

@@ -123,8 +123,39 @@ static void checkClipMeter()
     }
 }
 
+static void checkShelves()
+{
+    for (unsigned i = 0; i < bands.size(); ++i) {
+        const auto ids = bands[i];
+        require(std::abs(plain(ids.q, defaults[ids.q]) - std::sqrt(0.5)) < 1e-12,
+                "Shelves start at Butterworth Q");
+        for (auto mode : {Oversampling::off, Oversampling::x2, Oversampling::x4})
+        for (double db : {-24.0, 24.0})
+        for (double q : {0.25, std::sqrt(0.5), 8.0}) {
+            auto values = defaults;
+            values[ids.gain] = normalized(ids.gain, db);
+            values[ids.frequency] = normalized(ids.frequency, 1000);
+            values[ids.q] = normalized(ids.q, q);
+            const auto filters = emphasisFilters(48000, mode, values);
+            const auto s = filters.sections[i];
+            const double rate = filters.rate;
+            require(std::abs(responseDb(s, rate, 1000) - db / 2) < 1e-8,
+                    "Shelf handle stays at half gain for every Q");
+            require(std::abs(responseDb(s, rate, i == 0 ? 0 : rate / 2) - db) < 1e-8,
+                    "Shelf reaches its specified gain at the correct end");
+            const double shoulder = responseDb(s, rate, i == 0 ? 500 : 2000) / db;
+            require(q > 1 ? shoulder > 1 : shoulder < 1 && shoulder > 0.5,
+                    "High Q adds shelf overshoot while lower Q stays smooth");
+            for (double hz : {20.0, 500.0, 1000.0, 2000.0, 20000.0})
+                require(std::abs(responseDb(s, rate, hz) + responseDb(s.inverse(), rate, hz)) < 1e-8,
+                        "Resonant shelf and inverse cancel");
+        }
+    }
+}
+
 int main()
 {
+    checkShelves();
     require(softClip(0.75, 1.0) == 0.75, "The linear region ends at the start of the knee");
     require(softClip(1.25, 1.0) == 1.0 && softClip(-10.0, 1.0) == -1.0, "Both clip polarities saturate");
     require(std::abs(softClip(1.0, 1.0) - 0.9375) < 1e-14, "The midpoint lies on the soft knee");

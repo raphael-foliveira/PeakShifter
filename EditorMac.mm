@@ -183,7 +183,7 @@ void line(NSPoint a, NSPoint b, NSColor* ink)
         }
     }
     for (const auto& ids : bands)
-        [_controls[@(ids.q)] setEnabled:enabled && bandType(values[ids.type]) == BandType::bell];
+        [_controls[@(ids.q)] setEnabled:enabled && bandType(values[ids.type]) != BandType::off];
     _readouts[@(threshold)].stringValue = [NSString stringWithFormat:@"Threshold  %.1f dBFS", plain(threshold, values[threshold])];
     _readouts[@(output)].stringValue = [NSString stringWithFormat:@"Output  %+.1f dB", plain(output, values[output])];
     for (auto id : {aQ, bQ})

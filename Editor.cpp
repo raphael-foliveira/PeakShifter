@@ -447,7 +447,6 @@ private:
             const auto ids = bands[id >= bType ? 1 : 0];
             const auto type = bandType(controller->getParamNormalized(ids.type));
             if (id == ids.type) return true;
-            if (id == ids.q) return type == BandType::bell;
             return type != BandType::off;
         }
         return true;

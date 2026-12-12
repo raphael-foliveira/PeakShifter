@@ -98,9 +98,9 @@ public:
     uint32 PLUGIN_API getTailSamples() override
     {
         const auto values = snapshot();
-        const bool bell = values[emphasisOn] >= 0.5 &&
-            (bandType(values[aType]) == BandType::bell || bandType(values[bType]) == BandType::bell);
-        const double seconds = bell ? 4.0
+        const bool resonant = values[emphasisOn] >= 0.5 &&
+            (bandType(values[aType]) != BandType::off || bandType(values[bType]) != BandType::off);
+        const double seconds = resonant ? 4.0
             : (cutEnabled(hpFreq, values[hpFreq]) || cutEnabled(lpFreq, values[lpFreq])) ? 0.3 : 0.05;
         return getLatencySamples() + static_cast<uint32>(processSetup.sampleRate * seconds);
     }
@@ -453,8 +453,8 @@ tresult PLUGIN_API Controller::setParamNormalized(ParamID id, ParamValue value)
 
 BEGIN_FACTORY_DEF("Click Tamer", "", "")
 DEF_CLASS2(INLINE_UID_FROM_FUID(click::processorId), PClassInfo::kManyInstances, kVstAudioEffectClass,
-           "Click Tamer", Vst::kDistributable, "Fx|Distortion", "0.3.7", kVstVersionString,
+           "Click Tamer", Vst::kDistributable, "Fx|Distortion", "0.3.8", kVstVersionString,
            click::Processor::create)
 DEF_CLASS2(INLINE_UID_FROM_FUID(click::controllerId), PClassInfo::kManyInstances, kVstComponentControllerClass,
-           "Click Tamer Controller", 0, "", "0.3.7", kVstVersionString, click::Controller::create)
+           "Click Tamer Controller", 0, "", "0.3.8", kVstVersionString, click::Controller::create)
 END_FACTORY
