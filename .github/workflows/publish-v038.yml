@@ -1,0 +1,37 @@
+name: Publish Click Tamer v0.3.8
+on:
+  push:
+    branches: [publish-v038]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Verify both archives and publish v0.3.8
+        run: |
+          set -euo pipefail
+          win=ClickTamer-0.3.8-Windows-x64.zip
+          mac=ClickTamer-macOS-Universal-Preview.zip
+          gh api "repos/$GH_REPO/git/blobs/846cef329ae6df4e8e7235efa5b445ea5a796e40" --jq .content | base64 -d > "$win"
+          echo "1c9081d946df0e4f828894637bebad056a1a364e954e975e34c1a30ab6c7cdf9  $win" | sha256sum -c -
+          test "$(gh run view 49016046057 --json headSha,conclusion --jq '.headSha + ":" + .conclusion')" = "b076f0f8352bb4cb840ae6e61cae1f2c98e15418:success"
+          gh run download 49016046057 --name ClickTamer-macOS-Universal
+          unzip -tq "$mac"
+          unzip -tq "$win"
+          sha256sum "$mac" "$win"
+          cat > notes.md <<'END'
+          Both low and high shelves now use second-order filters with adjustable Q. Use the existing Q control on either band to soften the transition or add resonance.
+
+          - Q ranges from 0.25 to 8.00 and defaults to 0.71.
+          - The inverse EQ follows the shelf shape across all oversampling modes.
+          - Existing projects with active shelves may sound different.
+
+          The Universal macOS build is a preview for Apple Silicon and Intel. It is ad-hoc signed and has not been notarized.
+          END
+          gh release create v0.3.8 "$win" "$mac" --target b076f0f8352bb4cb840ae6e61cae1f2c98e15418 --title 'Click Tamer v0.3.8 – Adjustable shelf Q' --notes-file notes.md
+          gh release view v0.3.8 --json url,isDraft,assets --jq '{url,isDraft,assets:[.assets[]|{name,digest,size}]}'
