@@ -1,4 +1,4 @@
-Click Tamer 0.3.9
+Click Tamer 0.4.0
 Windows x64 VST3 audio effect
 
 INSTALL
@@ -16,7 +16,7 @@ insert Click Tamer there.
 FIRST PASS
 
 1. Loop a few hits, including quieter and louder velocities.
-2. Drag Band B slightly upward to add high-shelf emphasis at 3.50 kHz.
+2. Turn Emphasis on and drag Band B slightly upward for a 3.50 kHz high shelf.
 3. Lower Threshold from 0 dBFS until the sharp edge backs off. If the low
    end starts losing weight, raise Threshold and try a little more Emphasis.
 4. Drag Band B left or right to find which part of the attack needs softening.
@@ -24,11 +24,15 @@ FIRST PASS
 
 CONTROLS
 
+Input          -24 to +24 dB before the high-pass, emphasis and clipping.
+                Starts at 0 dB. Raise Input to drive a fixed threshold.
+
 Threshold      -36 to 0 dBFS. Internal clip ceiling. The soft knee begins
                 about 2.5 dB below it. The filters and Output can change
                 the final peak level.
 Output         -12 to +12 dB. Level trim after processing.
-Bypass          Switches to the latency-matched unprocessed signal.
+Bypass          Click the power icon at the top right. Mint means active.
+                Amber means the latency-matched dry signal is playing.
 Clip mode       Soft rounds into the ceiling. Hard clamps at the ceiling.
                 Set both band gains to 0 dB for conventional broadband clipping.
 Oversampling    Off (0 samples), 2x (20 samples), or 4x (40 samples).
@@ -38,14 +42,21 @@ Oversampling    Off (0 samples), 2x (20 samples), or 4x (40 samples).
 Drag knobs vertically. Shift slows dragging or scrolling. Double-click
 a knob to reset it. Arrow keys adjust the selected control.
 
+IN and OUT show sample peaks in dBFS across both channels. IN follows
+Input gain before the high-pass. OUT follows the final output trim.
+The bars span -60 to +6 dBFS. Numbers hold peaks for 0.8 seconds.
+In bypass, both meters follow the unprocessed signal.
+
 The indicator below the main knobs is dark when the clipper is idle.
 It holds briefly on short hits and progresses from green to yellow at 1 dB,
 amber at 3 dB, and red at 6 dB of peak reduction across either channel.
 
 TWO-BAND EMPHASIS
 
-Use the Emphasis On/Off toggle to compare with broadband clipping while
+New instances open with Emphasis off. Toggle it to compare with broadband clipping while
 keeping both bands' settings and the high-pass and low-pass filters.
+Off collapses the graph and band controls. Turn Emphasis back on to
+restore them. Window resizing depends on the host.
 
 Band A defaults to a low shelf at 250 Hz and band B to a high shelf at
 3.50 kHz. Both start at 0 dB. Each band can be Off, Low Shelf, Bell,

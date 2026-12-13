@@ -30,7 +30,7 @@ int main(int argc, char** argv)
             const auto view = owned(controller->createView(ViewType::kEditor));
             ViewRect bounds {};
             bool passed = view && view->getSize(&bounds) == kResultOk &&
-                bounds.getWidth() > 0 && bounds.getHeight() > 0;
+                bounds.getWidth() == 600 && bounds.getHeight() == 366;
             if (passed) {
                 NSView* parent = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, bounds.getWidth(), bounds.getHeight())];
                 passed = view->attached((__bridge void*)parent, kPlatformTypeNSView) == kResultOk;

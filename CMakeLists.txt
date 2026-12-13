@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.25)
 if(NOT DEFINED CMAKE_MSVC_DEBUG_INFORMATION_FORMAT)
     set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT Embedded)
 endif()
-project(ClickTamer VERSION 0.3.9 LANGUAGES C CXX)
+project(ClickTamer VERSION 0.4.0 LANGUAGES C CXX)
 
 if(APPLE)
     enable_language(OBJCXX)

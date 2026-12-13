@@ -10,9 +10,9 @@ using namespace Steinberg::Vst;
 using namespace click;
 
 namespace {
-constexpr int width = 600, height = 618;
+constexpr int width = 600, height = 618, compactHeight = 366;
 const ViewRect editorRect(0, 0, width, height);
-const NSRect graph = {{55, 269}, {510, 164}};
+const NSRect graph = {{55, 331}, {510, 164}};
 constexpr double graphRange = 2 * bandGainLimitDb;
 
 NSColor* color(double r, double g, double b)
@@ -43,9 +43,26 @@ void line(NSPoint a, NSPoint b, NSColor* ink)
     [ink setStroke];
     [NSBezierPath strokeLineFromPoint:a toPoint:b];
 }
+
+void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
+{
+    NSColor* text = color(.87,.9,.85);
+    caption(name, x, 154, text, 11);
+    x += 30;
+    panel(NSMakeRect(x, 154, 158, 13), color(.09,.14,.14));
+    const int count = static_cast<int>(std::ceil(meter.fraction() * 44));
+    for (int i = 0; i < 44; ++i) {
+        NSColor* tone = i >= 40 ? color(1,.4,.34) : i >= 36 ? color(.97,.75,.49) : color(.61,.93,.83);
+        [(i < count ? tone : color(.24,.31,.3)) setFill];
+        NSRectFill(NSMakeRect(x + 2 + 3.5 * i, 156, 2.6, 9));
+    }
+    NSString* value = meter.held > -60 ? [NSString stringWithFormat:@"%+.1f", meter.held] : @"—";
+    caption(value, x + 166, 153, meter.held > 0 ? color(1,.4,.34) : text, 12);
+}
 }
 
 @interface CTMacEditorView : NSView
+@property(nonatomic, copy) void (^requestHeight)(int);
 - (instancetype)initWithController:(Controller*)controller;
 - (void)stop;
 @end
@@ -62,6 +79,7 @@ void line(NSPoint a, NSPoint b, NSColor* ink)
     BOOL _editingQ;
     double _rate;
     NSInteger _light;
+    PeakDisplay _inMeter, _outMeter;
     NSTimeInterval _holdUntil;
 }
 
@@ -78,18 +96,24 @@ void line(NSPoint a, NSPoint b, NSColor* ink)
     _controls = [NSMutableDictionary dictionary];
     _readouts = [NSMutableDictionary dictionary];
     self.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
-    [self addSlider:threshold label:@"Threshold" x:54 y:51 length:205];
-    [self addSlider:output label:@"Output" x:341 y:51 length:205];
-    [self addSegments:shape names:@[@"Soft", @"Hard"] frame:NSMakeRect(57, 204, 135, 24)];
-    [self addSegments:oversampling names:@[@"Off", @"2×", @"4×"] frame:NSMakeRect(291, 204, 168, 24)];
-    [self addSegments:bypass names:@[@"Active", @"Bypass"] frame:NSMakeRect(466, 204, 111, 24)];
-    [self addSegments:emphasisOn names:@[@"Off", @"On"] frame:NSMakeRect(111, 239, 105, 23)];
+    [self addSlider:inputGain label:@"Input" x:36 y:85 length:160];
+    [self addSlider:threshold label:@"Threshold" x:220 y:85 length:160];
+    [self addSlider:output label:@"Output" x:404 y:85 length:160];
+    NSButton* power = [[NSButton alloc] initWithFrame:NSMakeRect(545, 20, 32, 32)];
+    power.bordered = NO;
+    power.imagePosition = NSImageOnly;
+    power.image = [NSImage imageWithSystemSymbolName:@"power" accessibilityDescription:@"Bypass"];
+    [power setAccessibilityLabel:@"Bypass"];
+    [self registerControl:power forParameter:bypass];
+    [self addSegments:shape names:@[@"Soft", @"Hard"] frame:NSMakeRect(85, 204, 152, 24)];
+    [self addSegments:oversampling names:@[@"Off", @"2×", @"4×"] frame:NSMakeRect(397, 204, 174, 24)];
+    [self addSlider:hpFreq label:@"High-pass" x:114 y:263 length:170];
+    [self addSlider:lpFreq label:@"Low-pass" x:388 y:263 length:170];
+    [self addSegments:emphasisOn names:@[@"Off", @"On"] frame:NSMakeRect(111, 301, 105, 23)];
     [self addBand:0 x:42];
     [self addBand:1 x:322];
-    [self addSlider:hpFreq label:@"High-pass" x:114 y:576 length:170];
-    [self addSlider:lpFreq label:@"Low-pass" x:388 y:576 length:170];
 
-    _controller->pollClipReduction();
+    _controller->pollMeters();
     [self refresh];
     __weak CTMacEditorView* weakView = self;
     _timer = [NSTimer timerWithTimeInterval:0.04 repeats:YES block:^(NSTimer*) { [weakView refresh]; }];
@@ -123,7 +147,7 @@ void line(NSPoint a, NSPoint b, NSColor* ink)
 
 - (void)addBandKnob:(click::Parameter)id label:(NSString*)label center:(CGFloat)x tint:(NSColor*)tint
 {
-    NSSlider* dial = [[NSSlider alloc] initWithFrame:NSMakeRect(x - 21, 462, 42, 42)];
+    NSSlider* dial = [[NSSlider alloc] initWithFrame:NSMakeRect(x - 21, 524, 42, 42)];
     dial.sliderType = NSSliderTypeCircular;
     dial.minValue = 0;
     dial.maxValue = 1;
@@ -134,7 +158,7 @@ void line(NSPoint a, NSPoint b, NSColor* ink)
     readout.font = [NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightMedium];
     readout.textColor = tint;
     readout.alignment = NSTextAlignmentCenter;
-    readout.frame = NSMakeRect(x - 29, 508, 58, 18);
+    readout.frame = NSMakeRect(x - 29, 570, 58, 18);
     _readouts[@(id)] = readout;
     [self addSubview:readout];
 }
@@ -142,7 +166,7 @@ void line(NSPoint a, NSPoint b, NSColor* ink)
 - (void)addBand:(unsigned)index x:(CGFloat)x
 {
     const auto ids = bands[index];
-    NSPopUpButton* menu = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(x, 471, 88, 25) pullsDown:NO];
+    NSPopUpButton* menu = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(x, 533, 88, 25) pullsDown:NO];
     menu.font = [NSFont systemFontOfSize:11];
     [menu addItemsWithTitles:@[@"Off", @"Low shelf", @"Bell", @"High shelf"]];
     [menu setAccessibilityLabel:index ? @"Band B type" : @"Band A type"];
@@ -173,7 +197,9 @@ void line(NSPoint a, NSPoint b, NSColor* ink)
 {
     const auto id = static_cast<click::Parameter>(sender.tag);
     double value = sender.doubleValue;
-    if ([sender isKindOfClass:NSSegmentedControl.class]) {
+    if (id == bypass) {
+        value = _controller->getParamNormalized(bypass) >= 0.5 ? 0.0 : 1.0;
+    } else if ([sender isKindOfClass:NSSegmentedControl.class]) {
         NSSegmentedControl* seg = (NSSegmentedControl*)sender;
         value = double(seg.selectedSegment) / (seg.segmentCount - 1);
     } else if ([sender isKindOfClass:NSPopUpButton.class]) {
@@ -192,10 +218,28 @@ void line(NSPoint a, NSPoint b, NSColor* ink)
     for (unsigned id = 0; id < parameterCount; ++id)
         values[id] = _controller->getParamNormalized(id);
     const bool enabled = values[emphasisOn] >= 0.5;
+    if (!_timer || enabled != (_values[emphasisOn] >= 0.5)) {
+        if (!enabled) [self finishDrag];
+        for (const auto& ids : bands) {
+            for (auto id : {ids.type, ids.frequency, ids.gain, ids.q}) {
+                _controls[@(id)].hidden = !enabled;
+                _readouts[@(id)].hidden = !enabled;
+            }
+        }
+        if (self.requestHeight) self.requestHeight(enabled ? height : compactHeight);
+    }
     for (NSNumber* key in _controls) {
         unsigned id = key.unsignedIntValue;
         NSControl* control = _controls[key];
-        if ([control isKindOfClass:NSSegmentedControl.class]) {
+        if (id == bypass) {
+            NSButton* power = (NSButton*)control;
+            if (!power.toolTip || values[id] != _values[id]) {
+                const bool off = values[id] >= 0.5;
+                power.contentTintColor = off ? color(.97,.75,.49) : color(.61,.93,.83);
+                power.toolTip = off ? @"Enable processing" : @"Bypass processing";
+                [power setAccessibilityLabel:power.toolTip];
+            }
+        } else if ([control isKindOfClass:NSSegmentedControl.class]) {
             NSSegmentedControl* seg = (NSSegmentedControl*)control;
             seg.selectedSegment = std::lround(values[id] * (seg.segmentCount - 1));
         } else if ([control isKindOfClass:NSPopUpButton.class]) {
@@ -216,6 +260,7 @@ void line(NSPoint a, NSPoint b, NSColor* ink)
             ? [NSString stringWithFormat:@"%.2fk", hz / 1000] : [NSString stringWithFormat:@"%.0f Hz", hz];
         _readouts[@(ids.gain)].stringValue = [NSString stringWithFormat:@"%+.1f dB", plain(ids.gain, values[ids.gain])];
     }
+    _readouts[@(inputGain)].stringValue = [NSString stringWithFormat:@"Input  %+.1f dB", plain(inputGain, values[inputGain])];
     _readouts[@(threshold)].stringValue = [NSString stringWithFormat:@"Threshold  %.1f dBFS", plain(threshold, values[threshold])];
     _readouts[@(output)].stringValue = [NSString stringWithFormat:@"Output  %+.1f dB", plain(output, values[output])];
     for (auto id : {aQ, bQ})
@@ -227,7 +272,10 @@ void line(NSPoint a, NSPoint b, NSColor* ink)
             : [NSString stringWithFormat:@"%@   Off", name];
     }
     const auto now = NSProcessInfo.processInfo.systemUptime;
-    const double reduction = _controller->pollClipReduction();
+    const auto levels = _controller->pollMeters();
+    const bool inChanged = _inMeter.update(levels.input, now);
+    const bool outChanged = _outMeter.update(levels.output, now);
+    const double reduction = levels.reduction;
     const auto db = -20.0 * std::log10(std::max(1e-9, 1.0 - reduction));
     const NSInteger next = db >= 6 ? 4 : db >= 3 ? 3 : db >= 1 ? 2 : reduction > 0 ? 1 : 0;
     const auto oldLight = _light;
@@ -237,10 +285,12 @@ void line(NSPoint a, NSPoint b, NSColor* ink)
         _holdUntil = now + 0.16;
     }
     const double rate = _controller->curveSampleRate();
-    if (values != _values || rate != _rate || oldLight != _light) {
+    if (values != _values || rate != _rate) {
         _values = values;
         _rate = rate;
         self.needsDisplay = YES;
+    } else if (oldLight != _light || inChanged || outChanged) {
+        [self setNeedsDisplayInRect:NSMakeRect(14, 145, 572, 35)];
     }
 }
 
@@ -265,9 +315,14 @@ void line(NSPoint a, NSPoint b, NSColor* ink)
         color(.96,.87,.33), color(1,.64,.29), color(.96,.36,.32)};
     [lights[_light] setFill];
     [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(294, 155, 12, 12)] fill];
+    drawMeter(35, @"IN", _inMeter);
+    drawMeter(335, @"OUT", _outMeter);
+    if (NSMaxY(dirty) < 190) return;
     caption(@"Clip", 25, 209, text);
-    caption(@"Oversampling", 199, 209, text);
-    caption(@"Emphasis", 23, 242, text, 14);
+    caption(@"Oversampling", 290, 209, text);
+    caption(@"Filters", 31, 263, text);
+    caption(@"Emphasis", 23, 304, text, 14);
+    if (_values[emphasisOn] < 0.5) return;
     panel(graph, color(.07, .12, .13));
     for (int db = -48; db <= 48; db += 12) {
         const auto y = graphY(db);
@@ -326,9 +381,8 @@ void line(NSPoint a, NSPoint b, NSColor* ink)
             caption(i ? @"B" : @"A", pt.x - 3.5, pt.y - 7, color(.06,.15,.14), 10);
         }
     }
-    caption(@"A", 26, 476, mint);
-    caption(@"B", 306, 476, amber);
-    caption(@"Filters", 31, 579, text);
+    caption(@"A", 26, 538, mint);
+    caption(@"B", 306, 538, amber);
 }
 
 - (void)mouseDown:(NSEvent*)event
@@ -422,6 +476,7 @@ void line(NSPoint a, NSPoint b, NSColor* ink)
 
 - (void)stop
 {
+    self.requestHeight = nil;
     [self finishDrag];
     [_timer invalidate];
     _timer = nil;
@@ -433,7 +488,10 @@ namespace click {
 namespace {
 class EditorMac final : public CPluginView {
 public:
-    explicit EditorMac(Controller* controller) : CPluginView(&editorRect), owner(controller) {}
+    explicit EditorMac(Controller* controller) : CPluginView(&editorRect), owner(controller)
+    {
+        if (owner->getParamNormalized(emphasisOn) < 0.5) rect.bottom = compactHeight;
+    }
     ~EditorMac() override { removed(); }
 
     tresult PLUGIN_API isPlatformTypeSupported(FIDString type) override
@@ -446,6 +504,11 @@ public:
         if (!parent || view || isPlatformTypeSupported(type) != kResultTrue) return kResultFalse;
         view = [[CTMacEditorView alloc] initWithController:owner.get()];
         if (!view) return kResultFalse;
+        [view setFrameSize:NSMakeSize(width, rect.getHeight())];
+        view.requestHeight = ^(int h) {
+            ViewRect desired(0, 0, width, h);
+            if (this->plugFrame) this->plugFrame->resizeView(this, &desired);
+        };
         [(__bridge NSView*)parent addSubview:view];
         return CPluginView::attached(parent, type);
     }
@@ -460,7 +523,9 @@ public:
 
     tresult PLUGIN_API onSize(ViewRect* size) override
     {
-        if (!size || size->getWidth() != width || size->getHeight() != height) return kInvalidArgument;
+        if (!size || size->getWidth() != width ||
+            (size->getHeight() != height && size->getHeight() != compactHeight)) return kInvalidArgument;
+        [view setFrameSize:NSMakeSize(width, size->getHeight())];
         return CPluginView::onSize(size);
     }
 

@@ -17,6 +17,7 @@ static double fundamental(double hz, double amplitude, double boost)
     constexpr double rate = 48000;
     constexpr int count = 4800;
     auto settings = defaults;
+    settings[emphasisOn] = 1.0;
     settings[bGain] = normalized(bGain, boost);
     settings[bFreq] = normalized(bFreq, 3500);
     settings[threshold] = normalized(threshold, -8);
@@ -58,6 +59,7 @@ static void checkFilterOrder()
 {
     constexpr double rate = 48000.0;
     auto values = defaults;
+    values[emphasisOn] = 1.0;
     values[shape] = 1.0;
     values[threshold] = normalized(threshold, -12);
     values[hpFreq] = normalized(hpFreq, 150);
@@ -133,6 +135,7 @@ static void checkShelves()
         for (double db : {-24.0, 24.0})
         for (double q : {0.25, std::sqrt(0.5), 8.0}) {
             auto values = defaults;
+            values[emphasisOn] = 1.0;
             values[ids.gain] = normalized(ids.gain, db);
             values[ids.frequency] = normalized(ids.frequency, 1000);
             values[ids.q] = normalized(ids.q, q);
@@ -156,18 +159,44 @@ static void checkShelves()
 int main()
 {
     checkShelves();
+    require(defaults[emphasisOn] == 0.0, "New instances start with emphasis off");
+    require(plain(inputGain, defaults[inputGain]) == 0, "Input starts at unity");
+    for (double os : {0.0, 0.5, 1.0}) {
+        auto values = defaults;
+        values[oversampling] = os;
+        values[inputGain] = normalized(inputGain, 12);
+        values[shape] = 1;
+        Engine driven;
+        driven.prepare(48000);
+        for (double dry : {0.0, 1.0}) {
+            values[bypass] = dry;
+            driven.reset(values);
+            const double factor = dry ? 1.0 : gain(12);
+            require(std::abs(driven.meteredInput(0.01) - 0.01 * factor) < 1e-12, "Meter follows drive and bypass");
+            for (unsigned i = 0; i <= latencyFor(modeFor(os)); ++i) {
+                const auto y = driven.process(0, i == 0 ? 0.01 : 0);
+                const auto expected = i == latencyFor(modeFor(os)) ? 0.01 * factor : 0.0;
+                require(std::abs(y - expected) < 1e-12, "Input gain preserves dry bypass and latency");
+            }
+            for (int i = 0; i < 1000; ++i) driven.process(0, 0.2);
+            require((driven.takePeakReduction() > 0) == (dry == 0), "Drive hits the clipper only when active");
+        }
+    }
     require(softClip(0.75, 1.0) == 0.75, "The linear region ends at the start of the knee");
     require(softClip(1.25, 1.0) == 1.0 && softClip(-10.0, 1.0) == -1.0, "Both clip polarities saturate");
     require(std::abs(softClip(1.0, 1.0) - 0.9375) < 1e-14, "The midpoint lies on the soft knee");
     require(hardClip(0.99, 1.0) == 0.99 && hardClip(-2.0, 1.0) == -1.0, "Hard clip has a sharp ceiling");
     require(bandType(defaults[aType]) == BandType::lowShelf && bandType(defaults[bType]) == BandType::highShelf,
             "The two shelves face opposite ends of the spectrum by default");
-    const auto flat = emphasisFilters(48000, Oversampling::x4, defaults);
+    auto enabled = defaults;
+    enabled[emphasisOn] = 1.0;
+    const auto flat = emphasisFilters(48000, Oversampling::x4, enabled);
     for (auto filter : flat.sections)
         for (const double hz : {20.0, 250.0, 3500.0, 20000.0})
             require(std::abs(responseDb(filter, flat.rate, hz)) < 1e-10, "Each default emphasis band is flat");
 
     auto settings = defaults;
+    settings[emphasisOn] = 1.0;
     settings[bGain] = 1.0;
     for (double rate : {44100.0, 48000.0, 96000.0, 192000.0}) {
         for (double factor : {0.0, 0.5, 1.0}) {
@@ -209,6 +238,7 @@ int main()
     require(std::abs(engine.process(0, -0.9) + ceiling) < 1e-14, "Hard clip clamps the opposite polarity");
 
     auto advanced = defaults;
+    advanced[emphasisOn] = 1.0;
     advanced[eqMode] = 1.0;
     advanced[aType] = 2.0 / 3.0;
     advanced[aGain] = normalized(aGain, 15.0);
@@ -278,6 +308,7 @@ int main()
     engine.prepare(48000);
     engine.reset(defaults);
     auto targetValues = defaults;
+    targetValues[emphasisOn] = 1.0;
     targetValues[bGain] = 1.0;
     targetValues[threshold] = 0.0;
     targetValues[output] = 1.0;

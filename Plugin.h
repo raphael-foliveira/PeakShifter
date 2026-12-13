@@ -3,8 +3,30 @@
 #include "public.sdk/source/vst/vstaudioeffect.h"
 #include "public.sdk/source/vst/vsteditcontroller.h"
 #include <atomic>
+#include <cmath>
+#include <algorithm>
 
 namespace click {
+
+struct MeterReading { double reduction, input, output; };
+
+// Sample peak in dBFS. Fast attack, 30 dB/s fall, separate held readout.
+struct PeakDisplay {
+    double level = -60, held = -60, until = 0, last = 0;
+    bool update(double peak, double now)
+    {
+        const double db = 20 * std::log10(std::max(0.001, peak));
+        const double previous = level, oldHeld = held;
+        level = std::max(db, level - 30 * std::max(0.0, now - last));
+        last = now;
+        if (db >= held || now >= until) {
+            held = db;
+            until = now + 0.8;
+        }
+        return previous != level || oldHeld != held;
+    }
+    double fraction() const { return std::clamp((level + 60) / 66, 0.0, 1.0); }
+};
 
 class Controller final : public Steinberg::Vst::EditController {
 public:
@@ -16,11 +38,12 @@ public:
     Steinberg::IPlugView* PLUGIN_API createView(Steinberg::FIDString type) override;
     Steinberg::tresult PLUGIN_API notify(Steinberg::Vst::IMessage* message) override;
     double curveSampleRate() const { return sampleRate.load(std::memory_order_relaxed); }
-    double pollClipReduction();
+    MeterReading pollMeters();
 
 private:
     std::atomic<double> sampleRate {48000.0};
     std::atomic<float> clipReduction {0.0f};
+    std::atomic<float> inputPeak {0}, outputPeak {0};
 };
 
 } // namespace click

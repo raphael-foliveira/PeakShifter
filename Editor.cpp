@@ -15,7 +15,7 @@ using namespace Gdiplus;
 namespace click {
 namespace {
 
-constexpr int width = 600, height = 618;
+constexpr int width = 600, height = 618, compactHeight = 366;
 constexpr wchar_t windowClass[] = L"ClickTamerEditor_2C771D4E";
 const ViewRect initialRect(0, 0, width, height);
 const Color chassis(32, 42, 42), rail(35, 47, 48), railEdge(74, 88, 87);
@@ -35,19 +35,20 @@ ClipLight clipLightFor(double reduction)
     if (reduction >= yellowReduction) return ClipLight::yellow;
     return reduction > 0.0 ? ClipLight::green : ClipLight::off;
 }
-constexpr std::array<unsigned, 16> order {
-    threshold, output, shape, oversampling, bypass, emphasisOn,
-    aType, aFreq, aGain, aQ, bType, bFreq, bGain, bQ, hpFreq, lpFreq
+constexpr std::array<unsigned, 17> order {
+    inputGain, threshold, output, bypass, shape, oversampling, hpFreq, lpFreq,
+    emphasisOn, aType, aFreq, aGain, aQ, bType, bFreq, bGain, bQ
 };
-constexpr std::array<const wchar_t*, 2> names { L"Threshold", L"Output" };
-constexpr std::array<float, 2> knobCenters {162.f, 438.f};
+constexpr std::array<const wchar_t*, 3> names { L"Input", L"Threshold", L"Output" };
+constexpr std::array<float, 3> knobCenters {116.f, 300.f, 484.f};
 constexpr std::array<const wchar_t*, 4> typeNames {L"Off", L"Low shelf", L"Bell", L"High shelf"};
-constexpr float modeRow = 211, responseTop = 248;
+constexpr float modeRow = 211, cutTop = 248, responseTop = cutTop + 62;
+constexpr float clipX = 86, clipCell = 76, osX = 397, osCell = 58;
+constexpr float powerX = 564, powerY = 36;
 constexpr float plotLeft = 55, plotTop = responseTop + 48, plotWidth = 509, plotHeight = 151;
 constexpr int plotRangeDb = static_cast<int>(2 * bandGainLimitDb);
 constexpr float bandRow = responseTop + 235, controlHeight = 30;
 constexpr float eqCenterY = bandRow + 10;
-constexpr float cutTop = responseTop + 299, cutCenterY = cutTop + 29;
 const RectF emphasisSwitch(113, responseTop + 9, 52, 25);
 struct CutKnob { Parameter id; float x; const wchar_t* name; };
 constexpr CutKnob cutKnobs[] {{hpFreq, 162, L"High-pass"}, {lpFreq, 438, L"Low-pass"}};
@@ -180,7 +181,11 @@ void knob(Graphics& canvas, float cx, float cy, float value, bool focused, bool 
 
 class Editor final : public CPluginView {
 public:
-    explicit Editor(Controller* owner) : CPluginView(&initialRect), controller(owner) {}
+    explicit Editor(Controller* owner) : CPluginView(&initialRect), controller(owner)
+    {
+        compact = owner->getParamNormalized(emphasisOn) < 0.5;
+        rect.bottom = logicalHeight();
+    }
     ~Editor() override { close(); }
 
     tresult PLUGIN_API isPlatformTypeSupported(FIDString type) override
@@ -214,7 +219,8 @@ public:
             close();
             return kResultFalse;
         }
-        controller->pollClipReduction();
+        controller->pollMeters();
+        inMeter = outMeter = {};
         clipLight = ClipLight::off;
         clipLightHeldUntil = 0;
         SetTimer(window, 1, 40, nullptr);
@@ -265,6 +271,7 @@ private:
             case WM_ERASEBKGND:
                 return 1;
             case WM_TIMER:
+                syncLayout();
                 updateClipLight();
                 if (displayRate != controller->curveSampleRate())
                     invalidate();
@@ -316,9 +323,9 @@ private:
                     if (message == WM_LBUTTONDOWN) {
                         const double x = logicalX(mouseX);
                         if (id == oversampling)
-                            edit(id, std::clamp(static_cast<int>((x - 303) / 56), 0, 2) / 2.0);
+                            edit(id, std::clamp(static_cast<int>((x - osX) / osCell), 0, 2) / 2.0);
                         else
-                            edit(id, x >= 147 ? 1.0 : 0.0);
+                            edit(id, x >= clipX + clipCell ? 1.0 : 0.0);
                     }
                 } else if (message == WM_LBUTTONDBLCLK) {
                     edit(id, defaults[id]);
@@ -403,21 +410,42 @@ private:
         return DefWindowProcW(hwnd, message, w, l);
     }
 
+    int logicalHeight() const { return compact ? compactHeight : height; }
+
+    void syncLayout()
+    {
+        const bool collapse = controller->getParamNormalized(emphasisOn) < 0.5;
+        if (compact == collapse) return;
+        if (draggedBand >= 0 || (dragging >= aType && dragging <= bQ)) {
+            endDrag();
+            if (GetCapture() == window) ReleaseCapture();
+        }
+        if (collapse && focused >= aType && focused <= bQ) focused = emphasisOn;
+        compact = collapse;
+        ViewRect wanted(0, 0, rect.getWidth(),
+            static_cast<int32>(std::lround(rect.getWidth() * logicalHeight() / double(width))));
+        if (plugFrame) plugFrame->resizeView(this, &wanted);
+        invalidate();
+    }
+
     double verticalScale() const
     {
         RECT area {};
         GetClientRect(window, &area);
-        return std::max(1L, area.bottom) / static_cast<double>(height);
+        return std::min(std::max(1L, area.bottom) / static_cast<double>(logicalHeight()),
+                        std::max(1L, area.right) / static_cast<double>(width));
     }
 
     int hit(int x, int y) const
     {
         const double px = logicalX(x);
         const double py = y / verticalScale();
+        if (std::hypot(px - powerX, py - powerY) <= 16)
+            return bypass;
         if (emphasisSwitch.Contains(static_cast<float>(px), static_cast<float>(py)))
             return emphasisOn;
         for (const auto& cut : cutKnobs)
-            if (std::hypot(px - cut.x, py - cutCenterY) <= 24)
+            if (std::hypot(px - cut.x, py - (cutTop + 29)) <= 24)
                 return cut.id;
         for (const auto& box : eqBoxes) {
             const bool inside = stepped(box.id) ? py >= box.y && py <= box.y + controlHeight
@@ -426,12 +454,10 @@ private:
                 return enabled(box.id) ? static_cast<int>(box.id) : -1;
         }
         if (py >= modeRow && py <= modeRow + 31) {
-            if (px >= 86 && px <= 208)
+            if (px >= clipX && px <= clipX + 2 * clipCell)
                 return shape;
-            if (px >= 303 && px <= 471)
+            if (px >= osX && px <= osX + 3 * osCell)
                 return oversampling;
-            if (px >= 490 && px <= 572)
-                return bypass;
         }
         if (py >= 20 && py <= 162) {
             for (unsigned i = 0; i < knobCenters.size(); ++i)
@@ -530,6 +556,7 @@ private:
         n = std::clamp(n, 0.0, 1.0);
         controller->setParamNormalized(id, n);
         controller->performEdit(id, n);
+        if (id == emphasisOn) syncLayout();
         invalidate();
     }
 
@@ -589,7 +616,10 @@ private:
     void updateClipLight()
     {
         const auto now = GetTickCount64();
-        const auto next = clipLightFor(controller->pollClipReduction());
+        const auto levels = controller->pollMeters();
+        const bool inChanged = inMeter.update(levels.input, now * 0.001);
+        const bool outChanged = outMeter.update(levels.output, now * 0.001);
+        const auto next = clipLightFor(levels.reduction);
         const auto old = clipLight;
         if (controller->getParamNormalized(bypass) >= 0.5)
             clipLight = ClipLight::off;
@@ -597,8 +627,30 @@ private:
             clipLight = next;
             clipLightHeldUntil = now + clipLightHoldMs;
         }
-        if (clipLight != old)
-            invalidate();
+        if (clipLight != old || inChanged || outChanged) {
+            RECT strip {};
+            GetClientRect(window, &strip);
+            strip.top = static_cast<LONG>(159 * verticalScale());
+            strip.bottom = static_cast<LONG>(196 * verticalScale());
+            InvalidateRect(window, &strip, FALSE);
+        }
+    }
+
+    void drawMeter(Graphics& canvas, float x, const wchar_t* name, const PeakDisplay& meter)
+    {
+        label(canvas, name, x, 166, 30, 22, 11, ink, true, true);
+        x += 34;
+        rounded(canvas, x, 171, 158, 12, 4, Color(31, 48, 48), railEdge);
+        const int count = static_cast<int>(std::ceil(meter.fraction() * 44));
+        for (int i = 0; i < 44; ++i) {
+            const Color tone = i >= 40 ? Color(255, 101, 86) : i >= 36 ? amber : mint;
+            SolidBrush segment(i < count ? tone : Color(60, 79, 77));
+            canvas.FillRectangle(&segment, x + 2 + i * 3.5f, 173.f, 2.6f, 8.f);
+        }
+        wchar_t value[16] = L"—";
+        if (meter.held > -60) swprintf_s(value, L"%+.1f", meter.held);
+        label(canvas, value, x + 160, 166, 47, 22, 12,
+              meter.held > 0 ? Color(161, 43, 35) : ink, true, true, L"Consolas");
     }
 
     void drawClipLight(Graphics& canvas, bool off) const
@@ -644,7 +696,7 @@ private:
         const bool highPass = cutEnabled(hpFreq, displayed[hpFreq]);
         const bool lowPass = cutEnabled(lpFreq, displayed[lpFreq]);
         const bool showCuts = highPass || lowPass;
-        finish(canvas, RectF(areaX, responseTop, areaWidth, cutTop - responseTop - 4), 9, Color(41, 56, 56), Color(29, 43, 45), railEdge);
+        finish(canvas, RectF(areaX, responseTop, areaWidth, logicalHeight() - responseTop - 13), 9, Color(41, 56, 56), Color(29, 43, 45), railEdge);
         label(canvas, L"Emphasis", 27, responseTop + 6, 86, 31, 15, paper, true);
         const bool switchLit = emphasisActive && !off;
         rounded(canvas, emphasisSwitch.X, emphasisSwitch.Y, emphasisSwitch.Width, emphasisSwitch.Height,
@@ -653,6 +705,7 @@ private:
         label(canvas, emphasisActive ? L"On" : L"Off", emphasisSwitch.X, emphasisSwitch.Y,
               emphasisSwitch.Width, emphasisSwitch.Height, 12, switchLit ? ink : paper, true, true);
 
+        if (compact) return;
         const RectF plot(plotLeft, plotTop, plotWidth, plotHeight);
         SolidBrush gridBack(Color(21, 33, 35));
         canvas.FillRectangle(&gridBack, plot);
@@ -735,6 +788,11 @@ private:
         for (const auto& box : eqBoxes)
             drawEqControl(canvas, box, hasFocus, off, box.id < bType ? mint : amber);
 
+    }
+
+    void drawCuts(Graphics& canvas, bool hasFocus, bool off)
+    {
+        const float cutCenterY = cutTop + 29;
         finish(canvas, RectF(16, cutTop, 568, 58), 9, Color(46, 60, 59), Color(36, 49, 49), railEdge);
         label(canvas, L"Filters", 27, cutTop, 90, 58, 13, paper, true);
         for (const auto& cut : cutKnobs) {
@@ -796,23 +854,40 @@ private:
         GetClientRect(window, &area);
         if (area.right <= 0 || area.bottom <= 0)
             return;
-        for (unsigned id = 0; id < parameterCount; ++id)
-            displayed[id] = controller->getParamNormalized(id);
-        displayRate = controller->curveSampleRate();
-        Bitmap buffer(area.right, area.bottom, PixelFormat32bppPARGB);
+        RECT dirty {};
+        const auto scale = static_cast<float>(verticalScale());
+        const bool metersOnly = GetClipBox(dc, &dirty) == SIMPLEREGION &&
+            dirty.top >= 158 * scale && dirty.bottom <= 196 * scale && dirty.bottom > dirty.top;
+        const int top = metersOnly ? dirty.top : 0;
+        const int rows = metersOnly ? dirty.bottom - dirty.top : area.bottom;
+        Bitmap buffer(area.right, rows, PixelFormat32bppPARGB);
         Graphics canvas(&buffer);
         canvas.Clear(chassis);
         canvas.SetSmoothingMode(SmoothingModeAntiAlias);
         canvas.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
-        canvas.ScaleTransform(area.right / static_cast<float>(width), area.bottom / static_cast<float>(height));
+        canvas.TranslateTransform(0.f, -static_cast<float>(top));
+        canvas.ScaleTransform(area.right / static_cast<float>(width), scale);
 
-        finish(canvas, RectF(7, 7, 586, height - 14), 12, rail, Color(29, 41, 42), Color(17, 25, 26));
+        finish(canvas, RectF(7, 7, 586, static_cast<float>(logicalHeight() - 14)), 12, rail, Color(29, 41, 42), Color(17, 25, 26));
         finish(canvas, RectF(11, 11, 578, 185), 8, Color(247, 241, 222),
                Color(218, 220, 199), Color(170, 180, 159));
+        drawMeter(canvas, 28, L"IN", inMeter);
+        drawMeter(canvas, 331, L"OUT", outMeter);
+        drawClipLight(canvas, controller->getParamNormalized(bypass) >= 0.5);
+        if (metersOnly) {
+            Graphics target(dc);
+            target.DrawImage(&buffer, 0, top, static_cast<int>(area.right), rows);
+            return;
+        }
+        for (unsigned id = 0; id < parameterCount; ++id)
+            displayed[id] = controller->getParamNormalized(id);
+        displayRate = controller->curveSampleRate();
         Pen lightEdge(Color(126, 255, 252, 232), 1.f), divider(Color(166, 173, 152), 1.f);
         canvas.DrawLine(&lightEdge, 17.f, 13.f, 583.f, 13.f);
-        canvas.DrawLine(&divider, 300.f, 30.f, 300.f, 145.f);
-        canvas.DrawLine(&lightEdge, 301.f, 30.f, 301.f, 145.f);
+        for (float x : {208.f, 392.f}) {
+            canvas.DrawLine(&divider, x, 30.f, x, 145.f);
+            canvas.DrawLine(&lightEdge, x + 1, 30.f, x + 1, 145.f);
+        }
 
         const bool off = displayed[bypass] >= 0.5;
         const bool hasFocus = GetFocus() == window;
@@ -833,25 +908,31 @@ private:
             label(canvas, value, x + 17, 109, 96, 24, 14, inactive ? paper : mint, true, true, L"Consolas");
             label(canvas, names[i], x, 136, 130, 22, 13, ink, true, true);
         }
-        drawClipLight(canvas, off);
         const wchar_t* const shapes[] { L"Soft", L"Hard" };
         const wchar_t* const modes[] { L"Off", L"2×", L"4×" };
         label(canvas, L"Clip", 27, modeRow, 59, 31, 13, paper);
-        segmented(canvas, shape, shapes, 2, 86, 61, hasFocus, off);
-        label(canvas, L"Oversampling", 218, modeRow, 84, 31, 12, paper);
-        segmented(canvas, oversampling, modes, 3, 303, 56, hasFocus, off);
-        finish(canvas, RectF(490, modeRow, 82, 31), 9, off ? Color(86, 65, 43) : Color(54, 73, 72),
-               off ? Color(59, 47, 31) : rail, hasFocus && focused == bypass ? mint : railEdge);
-        const SolidBrush status(off ? amber : mint);
-        canvas.FillEllipse(&status, 500.f, modeRow + 12.f, 6.f, 6.f);
-        label(canvas, off ? L"Bypassed" : L"Bypass", 509, modeRow, 60, 31, 12,
-              off ? amber : paper, true, true);
+        segmented(canvas, shape, shapes, 2, clipX, clipCell, hasFocus, off);
+        label(canvas, L"Oversampling", 290, modeRow, 102, 31, 13, paper);
+        segmented(canvas, oversampling, modes, 3, osX, osCell, hasFocus, off);
+        SolidBrush button(off ? Color(71, 65, 54) : ink);
+        canvas.FillEllipse(&button, powerX - 13, powerY - 13, 26.f, 26.f);
+        Pen power(off ? amber : mint, 2.f);
+        power.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+        canvas.DrawArc(&power, powerX - 6.5f, powerY - 6.f, 13.f, 13.f, -54.f, 288.f);
+        canvas.DrawLine(&power, powerX, powerY - 7.5f, powerX, powerY - 1.f);
+        if (hasFocus && focused == bypass) {
+            Pen ring(accent, 1.f);
+            canvas.DrawEllipse(&ring, powerX - 15, powerY - 15, 30.f, 30.f);
+        }
+        drawCuts(canvas, hasFocus, off);
         drawResponse(canvas, hasFocus, off);
         Graphics target(dc);
         target.DrawImage(&buffer, 0, 0, area.right, area.bottom);
     }
 
     IPtr<Controller> controller;
+    bool compact = false;
+    PeakDisplay inMeter, outMeter;
     HMODULE instance = nullptr;
     HWND window = nullptr;
     ULONG_PTR graphicsToken = 0;

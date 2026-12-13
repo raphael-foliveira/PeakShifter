@@ -1,19 +1,24 @@
 # Click Tamer
 
-Click Tamer is a Windows x64 VST3 clipper for kick transients and buses. Its two-band graph controls EQ before the clipper and automatically applies the inverse after clipping. At unity output with the cuts disabled, signals below the clipping region pass through flat.
+Click Tamer is a VST3 clipper for kick transients and buses, available for Windows x64 and as a Universal macOS preview. New instances open in compact mode with Emphasis off. Enable Emphasis to shape the signal before clipping and apply the inverse EQ afterward.
 
-![Click Tamer editor with frequency, gain and Q knobs below the emphasis graph](docs/click-tamer-eq.png)
+![Compact view with Emphasis off](docs/click-tamer-compact.png)
 
 - **Clip** switches between a rounded soft knee and a hard ceiling.
 - **Oversampling** offers Off, 2×, and 4× with 0, 20, and 40 samples of plug-in latency respectively.
-- **Threshold** sets the internal ceiling, and **Output** level-matches the result.
+- **Input** adds up to 24 dB of gain or attenuation before filtering and clipping. **Threshold** sets the internal ceiling, and **Output** adjusts the level sent to the next plug-in.
+- **IN and OUT** show sample peaks in dBFS across both channels, after input gain and after output trim. The readouts hold peaks for 0.8 seconds.
 - The indicator below the main knobs stays dark without clipping and briefly holds the strongest color. It progresses from green to yellow at 1 dB, amber at 3 dB, and red at 6 dB of peak reduction.
 - **Emphasis** has two draggable ±24 dB bands and an On/Off toggle that keeps their settings. Each band can be a low shelf, bell, or high shelf. Q (0.25–8.00) controls bell width or shelf resonance. Both bands start at Q 0.71. The dashed curve shows the inverse EQ after clipping.
 - **Filters** has an input high-pass knob to control how much bass drives the clipper and an output low-pass knob to tame generated highs. Turn High-pass fully down or Low-pass fully up to switch it off. The dotted trace shows the enabled cuts’ combined linear response.
 
 Drag a graph point horizontally for frequency and vertically for gain. Hold Ctrl before dragging vertically to adjust Q alone. Add Shift for fine adjustments. Ctrl+double-click a point to reset Q. Each band also has frequency, gain and Q knobs below the graph.
 
-New instances default to Soft with 4× oversampling and both band gains at 0 dB. For tracking, select Off with the transport stopped.
+The power icon at the top right toggles bypass. Mint means active and amber means bypassed. Switch Emphasis off to hide the graph and band controls. The filters above Emphasis stay in place. Hosts that support plug-in resize requests also shrink the editor window.
+
+![Click Tamer with input and output peak meters and the emphasis graph open](docs/click-tamer-meters.png)
+
+New instances default to Soft with 4× oversampling, unity input gain and both band gains at 0 dB. For tracking, select Off with the transport stopped.
 
 The Windows VST3 is a folder bundle. Copy the entire `ClickTamer.vst3` folder into `C:\Program Files\Common Files\VST3` and rescan the plug-ins in your DAW.
 

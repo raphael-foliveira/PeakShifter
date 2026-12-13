@@ -29,11 +29,11 @@ static bool readState(IBStream* state, Values& values)
         return false;
     IBStreamer stream(state, kLittleEndian);
     int32 version = 0;
-    if (!stream.readInt32(version) || version < 1 || version > 6)
+    if (!stream.readInt32(version) || version < 1 || version > 7)
         return false;
     values = defaults;
     const unsigned count = version == 1 ? oversampling : version == 2 ? eqMode
-        : version < 5 ? emphasisOn : parameterCount;
+        : version < 5 ? emphasisOn : version < 7 ? inputGain : parameterCount;
     for (unsigned i = 0; i < count; ++i) {
         auto& value = values[i];
         if (!stream.readDouble(value) || !std::isfinite(value))
@@ -48,6 +48,8 @@ static bool readState(IBStream* state, Values& values)
     if (version <= 2 || (version == 3 && values[eqMode] < 0.5))
         migrateQuickShelf(values);
     if (version < 5) {
+        // Before the toggle existed, emphasis was always active.
+        values[emphasisOn] = 1.0;
         // Leave an enabled cut at its saved frequency, even at the old end stop.
         values[hpFreq] = values[hpOn] < 0.5 ? 0.0 : std::max(values[hpFreq], 1e-6);
         values[lpFreq] = values[lpOn] < 0.5 ? 1.0 : std::min(values[lpFreq], 1.0 - 1e-6);
@@ -119,6 +121,8 @@ public:
                     if (auto* attributes = reply->getAttributes()) {
                         reply->setMessageID(clipMeterResponse);
                         attributes->setFloat("Reduction", peakReduction.exchange(0.0f, std::memory_order_relaxed));
+                        attributes->setFloat("Input", inputPeak.exchange(0, std::memory_order_relaxed));
+                        attributes->setFloat("Output", outputPeak.exchange(0, std::memory_order_relaxed));
                         return sendMessage(reply);
                     }
                 }
@@ -150,6 +154,8 @@ public:
     tresult PLUGIN_API setProcessing(TBool processing) override
     {
         peakReduction.store(0.0f, std::memory_order_relaxed);
+        inputPeak.store(0, std::memory_order_relaxed);
+        outputPeak.store(0, std::memory_order_relaxed);
         if (processing)
             engine.reset(snapshot());
         return kResultOk;
@@ -161,7 +167,7 @@ public:
             return kInvalidArgument;
         IBStreamer stream(state, kLittleEndian);
         const auto values = snapshot();
-        return stream.writeInt32(6) && stream.writeDoubleArray(values.data(), parameterCount)
+        return stream.writeInt32(7) && stream.writeDoubleArray(values.data(), parameterCount)
             ? kResultOk : kResultFalse;
     }
 
@@ -263,6 +269,7 @@ private:
         const int channels = std::min({2, data.inputs[0].numChannels, data.outputs[0].numChannels});
         const uint64 inputSilence = data.inputs[0].silenceFlags;
         uint64 outputSilence = (uint64{1} << channels) - 1;
+        double inMax = 0, outMax = 0;
         auto target = engine.settingsFor(values);
         for (int i = 0; i < data.numSamples; ++i) {
             if (automation.apply(i, values, parameters))
@@ -272,17 +279,22 @@ private:
                 const uint64 flag = uint64{1} << ch;
                 const double input = inputSilence & flag ? 0.0 : inputs[ch][i];
                 const auto sample = static_cast<Sample>(engine.process(ch, input));
+                inMax = std::max(inMax, std::abs(engine.meteredInput(input)));
+                outMax = std::max(outMax, std::abs(static_cast<double>(sample)));
                 outputs[ch][i] = sample;
                 if (sample != Sample{})
                     outputSilence &= ~flag;
             }
         }
-        // Publish one peak per block. The editor polls it over the UI-thread
-        // connection; the audio callback never allocates or sends a message.
-        const auto peak = static_cast<float>(engine.takePeakReduction());
-        auto pendingPeak = peakReduction.load(std::memory_order_relaxed);
-        while (peak > pendingPeak &&
-               !peakReduction.compare_exchange_weak(pendingPeak, peak, std::memory_order_relaxed)) {}
+        // Collect maxima across all audio blocks between editor polls.
+        const auto publish = [](std::atomic<float>& slot, double value) {
+            auto pending = slot.load(std::memory_order_relaxed);
+            const auto peak = static_cast<float>(value);
+            while (peak > pending && !slot.compare_exchange_weak(pending, peak, std::memory_order_relaxed)) {}
+        };
+        publish(peakReduction, engine.takePeakReduction());
+        publish(inputPeak, inMax);
+        publish(outputPeak, outMax);
         data.outputs[0].silenceFlags = outputSilence;
     }
 
@@ -303,6 +315,7 @@ private:
     Engine engine;
     AtomicValues parameters;
     std::atomic<float> peakReduction {0.0f};
+    std::atomic<float> inputPeak {0}, outputPeak {0};
 };
 
 class ControlParameter final : public RangeParameter {
@@ -385,6 +398,7 @@ tresult PLUGIN_API Controller::initialize(FUnknown* context)
     parameters.addParameter(new ControlParameter(STR16("Input High-Pass Frequency"), hpFreq, STR16("Hz"), 20, 2000));
     parameters.addParameter(new ControlParameter(STR16("Output Low-Pass Frequency"), lpFreq, STR16("Hz"), 1000, 20000));
     addChoice(STR16("Emphasis EQ"), emphasisOn, {STR16("Off"), STR16("On")});
+    parameters.addParameter(new ControlParameter(STR16("Input Gain"), inputGain, STR16("dB"), -24, 24));
     return kResultOk;
 }
 
@@ -395,6 +409,10 @@ tresult PLUGIN_API Controller::notify(IMessage* message)
         if (auto* attributes = message->getAttributes()) {
             if (attributes->getFloat("Reduction", peak) == kResultOk && std::isfinite(peak)) {
                 clipReduction.store(static_cast<float>(std::clamp(peak, 0.0, 1.0)), std::memory_order_relaxed);
+                if (attributes->getFloat("Input", peak) == kResultOk && std::isfinite(peak))
+                    inputPeak.store(static_cast<float>(peak), std::memory_order_relaxed);
+                if (attributes->getFloat("Output", peak) == kResultOk && std::isfinite(peak))
+                    outputPeak.store(static_cast<float>(peak), std::memory_order_relaxed);
                 return kResultOk;
             }
         }
@@ -411,10 +429,12 @@ tresult PLUGIN_API Controller::notify(IMessage* message)
     return EditController::notify(message);
 }
 
-double Controller::pollClipReduction()
+MeterReading Controller::pollMeters()
 {
     sendMessageID(clipMeterRequest);
-    return clipReduction.exchange(0.0f, std::memory_order_relaxed);
+    return {clipReduction.exchange(0, std::memory_order_relaxed),
+            inputPeak.exchange(0, std::memory_order_relaxed),
+            outputPeak.exchange(0, std::memory_order_relaxed)};
 }
 
 tresult PLUGIN_API Controller::setComponentState(IBStream* state)
@@ -453,8 +473,8 @@ tresult PLUGIN_API Controller::setParamNormalized(ParamID id, ParamValue value)
 
 BEGIN_FACTORY_DEF("Click Tamer", "", "")
 DEF_CLASS2(INLINE_UID_FROM_FUID(click::processorId), PClassInfo::kManyInstances, kVstAudioEffectClass,
-           "Click Tamer", Vst::kDistributable, "Fx|Distortion", "0.3.9", kVstVersionString,
+           "Click Tamer", Vst::kDistributable, "Fx|Distortion", "0.4.0", kVstVersionString,
            click::Processor::create)
 DEF_CLASS2(INLINE_UID_FROM_FUID(click::controllerId), PClassInfo::kManyInstances, kVstComponentControllerClass,
-           "Click Tamer Controller", 0, "", "0.3.9", kVstVersionString, click::Controller::create)
+           "Click Tamer Controller", 0, "", "0.4.0", kVstVersionString, click::Controller::create)
 END_FACTORY

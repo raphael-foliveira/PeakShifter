@@ -9,7 +9,7 @@ namespace click {
 enum Parameter : unsigned {
     emphasis, threshold, frequency, output, bypass, oversampling, shape,
     eqMode, aType, aGain, aFreq, aQ, bType, bGain, bFreq, bQ,
-    hpOn, hpFreq, lpOn, lpFreq, emphasisOn, parameterCount
+    hpOn, hpFreq, lpOn, lpFreq, emphasisOn, inputGain, parameterCount
 };
 constexpr double pi = 3.14159265358979323846;
 constexpr double bandGainLimitDb = 24.0;
@@ -19,7 +19,7 @@ inline const std::array<double, parameterCount> defaults {
     6.0 / 18.0, 27.0 / 36.0, 0.5041489057958163, 0.5, 0.0, 1.0, 0.0,
     1.0, 1.0 / 3.0, 0.5, toLog(250, 20, 20000), toLog(std::sqrt(0.5), 0.25, 8),
     1.0, 0.5, toLog(3500, 20, 20000), toLog(std::sqrt(0.5), 0.25, 8),
-    0.0, 0.0, 0.0, 1.0, 1.0
+    0.0, 0.0, 0.0, 1.0, 0.0, 0.5
 };
 
 inline bool cutEnabled(unsigned id, double value)
@@ -50,6 +50,7 @@ inline double plain(unsigned id, double normalized)
         case emphasis:  return normalized * 18.0;
         case threshold: return normalized * 36.0 - 36.0;
         case frequency: return 1000.0 * std::pow(12.0, normalized);
+        case inputGain: return normalized * 48.0 - 24.0;
         case output:    return normalized * 24.0 - 12.0;
         case aGain: case bGain: return (2.0 * normalized - 1.0) * bandGainLimitDb;
         case aFreq: case bFreq: return fromLog(normalized, 20, 20000);
@@ -66,6 +67,7 @@ inline double normalized(unsigned id, double value)
         case emphasis:  return value / 18.0;
         case threshold: return (value + 36.0) / 36.0;
         case frequency: return std::log(std::max(1000.0, value) / 1000.0) / std::log(12.0);
+        case inputGain: return (value + 24.0) / 48.0;
         case output:    return (value + 12.0) / 24.0;
         case aGain: case bGain: return (value / bandGainLimitDb + 1.0) * 0.5;
         case aFreq: case bFreq: return toLog(value, 20, 20000);
@@ -225,6 +227,7 @@ inline double hardClip(double sample, double limit)
 }
 
 struct Settings {
+    double drive = 1.0;
     std::array<Biquad, 2> pre, inverse, cuts;
     double limit = 1.0, trim = 1.0, dry = 0.0, hard = 0.0;
     double highPass = 0.0, lowPass = 0.0;
@@ -279,7 +282,7 @@ struct NativeChannel {
 
     double process(double sample, const Settings& settings, double& peakReduction)
     {
-        const double filtered = applyCut(highPass, sample, settings.cuts[0], settings.highPass);
+        const double filtered = applyCut(highPass, sample * settings.drive, settings.cuts[0], settings.highPass);
         const double correction = clip.correction(filtered, settings, peakReduction);
         clip.clearSmallStates();
         return outputStage.process(sample, filtered + correction, settings);
@@ -307,7 +310,7 @@ struct OversampledChannel {
     double process(double sample, const Settings& settings, const std::array<double, taps>& fir,
                    double& peakReduction)
     {
-        const double filtered = applyCut(highPass, sample, settings.cuts[0], settings.highPass);
+        const double filtered = applyCut(highPass, sample * settings.drive, settings.cuts[0], settings.highPass);
         const auto delayed = delay[delayHead];
         delay[delayHead] = {sample, filtered};
         delayHead = (delayHead + 1) % latency;
@@ -385,6 +388,7 @@ public:
         updateInverse(settings);
         settings.cuts = cutFilters(rate, values);
         settings.limit = gain(plain(threshold, values[threshold]));
+        settings.drive = gain(plain(inputGain, values[inputGain]));
         settings.trim = gain(plain(output, values[output]));
         settings.dry = plain(bypass, values[bypass]);
         settings.hard = plain(shape, values[shape]);
@@ -401,6 +405,7 @@ public:
         }
         updateInverse(current);
         approach(current.limit, target.limit);
+        approach(current.drive, target.drive);
         approach(current.trim, target.trim);
         approach(current.dry, target.dry);
         approach(current.hard, target.hard);
@@ -415,6 +420,11 @@ public:
             case Oversampling::x4: return channels4[channel].process(input, current, fir4, peakReduction);
             default: return native[channel].process(input, current, peakReduction);
         }
+    }
+
+    double meteredInput(double sample) const
+    {
+        return sample * (current.drive + current.dry * (1.0 - current.drive));
     }
 
     double takePeakReduction()
