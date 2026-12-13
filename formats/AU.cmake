@@ -31,6 +31,10 @@ set_target_properties(PeakShifterAU PROPERTIES BUNDLE TRUE BUNDLE_EXTENSION comp
 get_target_property(vst_package PeakShifter SMTG_PLUGIN_PACKAGE_PATH)
 set(au_bundle "${CMAKE_BINARY_DIR}/AU/$<CONFIG>/PeakShifter.component")
 add_custom_target(PackageAU
+    COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_BINARY_DIR}/PeakShifterAU.plist" "${au_bundle}/Contents/Info.plist"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${au_bundle}/Contents/Resources"
+    COMMAND "${CMAKE_COMMAND}" -E copy "${SMTG_AUDIOUNIT_SDK_PATH}/LICENSE.txt" "${au_bundle}/Contents/Resources/AudioUnitSDK-LICENSE.txt"
+    COMMAND "${CMAKE_COMMAND}" -E rm -rf "${au_bundle}/Contents/Resources/plugin.vst3"
     COMMAND "${CMAKE_COMMAND}" -E copy_directory "${vst_package}" "${au_bundle}/Contents/Resources/plugin.vst3"
     COMMAND codesign --force --sign - "${au_bundle}/Contents/Resources/plugin.vst3"
     COMMAND codesign --force --sign - "${au_bundle}"
