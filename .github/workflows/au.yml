@@ -31,6 +31,13 @@ jobs:
           done
           mkdir -p "$HOME/Library/Audio/Plug-Ins/Components"
           ditto "$bundle" "$HOME/Library/Audio/Plug-Ins/Components/PeakShifter.component"
+          plutil -p "$bundle/Contents/Info.plist"
+          killall -u "$USER" AudioComponentRegistrar || true
+          for attempt in {1..10}; do
+            if auval -a | grep 'PkSf Dnds'; then break; fi
+            sleep 2
+          done
+          set -o pipefail
           auval -v aufx PkSf Dnds | tee auval.log
           grep -q 'AU VALIDATION SUCCEEDED' auval.log
           ditto -c -k --keepParent "$bundle" PeakShifter-AU-macOS-Universal-Preview.zip

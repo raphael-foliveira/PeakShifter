@@ -49,6 +49,11 @@ jobs:
           python3 - "$binary" <<'PY'
           import ctypes, pathlib, sys
           module = ctypes.CDLL(str(pathlib.Path(sys.argv[1]).resolve()))
-          for entry in ('ACFRegisterPlugin', 'ACFStartup', 'ACFShutdown'):
+          for entry in ('ACFRegisterPlugin', 'ACFRegisterComponent', 'ACFGetClassFactory',
+                        'ACFCanUnloadNow', 'ACFStartup', 'ACFShutdown'):
               print(entry, getattr(module, entry))
+          version = ctypes.c_uint64()
+          if module.ACFGetSDKVersion(ctypes.byref(version)) != 0 or not version.value:
+              raise RuntimeError("AAX SDK version query failed")
+          print("AAX SDK", hex(version.value))
           PY
