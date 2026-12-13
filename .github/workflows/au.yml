@@ -29,14 +29,20 @@ jobs:
             lipo "$part/Contents/MacOS/PeakShifter" -verify_arch arm64 x86_64
             codesign --verify --strict "$part"
           done
-          mkdir -p "$HOME/Library/Audio/Plug-Ins/Components"
-          ditto "$bundle" "$HOME/Library/Audio/Plug-Ins/Components/PeakShifter.component"
+          sudo ditto "$bundle" /Library/Audio/Plug-Ins/Components/PeakShifter.component
           plutil -p "$bundle/Contents/Info.plist"
           killall -u "$USER" AudioComponentRegistrar || true
+          clang++ -std=c++17 formats/AUCheck.mm -framework Foundation -framework AudioToolbox -o build/check-au
+          build/check-au "$PWD/$bundle/Contents/MacOS/PeakShifter"
+      - name: Validate system discovery
+        if: success() || failure()
+        run: |
+          bundle="build/AU/Release/PeakShifter.component"
           for attempt in {1..10}; do
-            if auval -a | grep 'PkSf Dnds'; then break; fi
+            if auval -a | grep -i 'PeakShifter'; then break; fi
             sleep 2
           done
+          auval -a | head -20
           set -o pipefail
           auval -v aufx PkSf Dnds | tee auval.log
           grep -q 'AU VALIDATION SUCCEEDED' auval.log
