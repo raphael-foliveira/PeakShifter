@@ -1,0 +1,52 @@
+name: Publish PeakShifter v0.5.0
+on:
+  push:
+    branches: [publish-v050]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Verify both archives and publish v0.5.0
+        run: |
+          set -euo pipefail
+          win=PeakShifter-0.5.0-Windows-x64.zip
+          mac=PeakShifter-macOS-Universal-Preview.zip
+          gh api "repos/$GH_REPO/git/blobs/8b26114b135e210cf9b11ed058cbc5ad75ece92d" --jq .content | base64 -d > "$win"
+          echo "3017163980adbfef2849f413971eef6d33b2591cf5b495ea97511e573ac21fa1  $win" | sha256sum -c -
+          test "$(gh run view 49104886205 --json headSha,conclusion --jq '.headSha + ":" + .conclusion')" = "2b1d41f6974ee0d53cede6fb5b1d66482b856c87:success"
+          gh run download 49104886205 --name PeakShifter-macOS-Universal
+          unzip -tq "$mac"
+          unzip -tq "$win"
+          sha256sum "$mac" "$win"
+          gh api "repos/$GH_REPO/tarball/2b1d41f6974ee0d53cede6fb5b1d66482b856c87" > source.tar.gz
+          mkdir src
+          tar -xzf source.tar.gz -C src --strip-components=1
+          unzip -q "$mac" -d mac
+          unzip -q "$win" -d win
+          find src -type f
+          for platform in win mac; do
+            metadata="$platform/PeakShifter.vst3/Contents/Resources/moduleinfo.json"
+            grep -F '"DundasDSP"' "$metadata"
+            grep -F '"PeakShifter"' "$metadata"
+            grep -F '"0.5.0"' "$metadata"
+          done
+          legacy='click[ _.-]?tamer'
+          if find src mac win | grep -Ei "$legacy"; then exit 1; fi
+          if grep -riIE "$legacy" src mac win; then exit 1; fi
+          cat > notes.md <<'END'
+          **PeakShifter by DundasDSP** now starts with the threshold at **−1 dBFS**. Saved sessions keep their threshold settings.
+
+          When upgrading, move the previous plug-in bundle outside your DAW’s scan folders before installing PeakShifter.vst3. The VST3 identifiers are unchanged, so installing both copies can lead to duplicate detection. Rescan your plug-ins after the update.
+
+          ![PeakShifter in compact mode](https://raw.githubusercontent.com/raphael-foliveira/PeakShifter/v0.5.0/docs/peakshifter-compact.png)
+
+          The Universal macOS build is a preview for Apple Silicon and Intel. It is ad-hoc signed and has not been notarized.
+          END
+          gh release create v0.5.0 "$win" "$mac" --target 2b1d41f6974ee0d53cede6fb5b1d66482b856c87 --title 'PeakShifter v0.5.0 by DundasDSP' --notes-file notes.md
+          gh release view v0.5.0 --json url,isDraft,assets --jq '{url,isDraft,assets:[.assets[]|{name,digest,size}]}'
