@@ -1,0 +1,41 @@
+name: Universal Audio Unit
+on:
+  push:
+    branches: [au-preview]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  au:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch SDKs
+        run: |
+          git clone --depth 1 --recursive --shallow-submodules --branch v3.8.0_build_66 https://github.com/steinbergmedia/vst3sdk.git vst3sdk
+          git clone --depth 1 --branch AudioUnitSDK-1.1.0 https://github.com/apple/AudioUnitSDK.git apple-au
+      - name: Build Universal Audio Unit
+        run: |
+          cmake -S . -B build -G Xcode -DVST3_SDK_PATH="$PWD/vst3sdk" -DPEAKSHIFTER_AU=ON \
+            -DSMTG_AUDIOUNIT_SDK_PATH="$PWD/apple-au" -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+            -DSMTG_BUILD_UNIVERSAL_BINARY=OFF -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY=-
+          cmake --build build --config Release --target PackageAU --parallel 4
+      - name: Check bundle and run Apple validation
+        run: |
+          bundle="build/AU/Release/PeakShifter.component"
+          for part in "$bundle" "$bundle/Contents/Resources/plugin.vst3"; do
+            test ! -L "$part"
+            lipo "$part/Contents/MacOS/PeakShifter" -verify_arch arm64 x86_64
+            codesign --verify --strict "$part"
+          done
+          mkdir -p "$HOME/Library/Audio/Plug-Ins/Components"
+          ditto "$bundle" "$HOME/Library/Audio/Plug-Ins/Components/PeakShifter.component"
+          auval -v aufx PkSf Dnds | tee auval.log
+          grep -q 'AU VALIDATION SUCCEEDED' auval.log
+          ditto -c -k --keepParent "$bundle" PeakShifter-AU-macOS-Universal-Preview.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PeakShifter-AU
+          path: PeakShifter-AU-macOS-Universal-Preview.zip
+          if-no-files-found: error

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleExecutable</key><string>PeakShifter</string>
+  <key>CFBundleName</key><string>PeakShifter</string>
+  <key>CFBundleIdentifier</key><string>com.dundasdsp.peakshifter.au</string>
+  <key>CFBundlePackageType</key><string>BNDL</string>
+  <key>CFBundleVersion</key><string>@PROJECT_VERSION@</string>
+  <key>CFBundleShortVersionString</key><string>@PROJECT_VERSION@</string>
+  <key>AudioComponents</key><array><dict>
+    <key>factoryFunction</key><string>AUWrapperFactory</string>
+    <key>manufacturer</key><string>Dnds</string>
+    <key>name</key><string>DundasDSP: PeakShifter</string>
+    <key>description</key><string>PeakShifter</string>
+    <key>type</key><string>aufx</string>
+    <key>subtype</key><string>PkSf</string>
+    <key>version</key><integer>@AU_VERSION@</integer>
+  </dict></array>
+  <key>AudioUnit SupportedNumChannels</key><array>
+    <dict><key>Inputs</key><string>1</string><key>Outputs</key><string>1</string></dict>
+    <dict><key>Inputs</key><string>2</string><key>Outputs</key><string>2</string></dict>
+  </array>
+</dict></plist>

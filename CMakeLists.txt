@@ -60,6 +60,11 @@ endif()
 smtg_target_configure_version_file(PeakShifter)
 smtg_target_add_plugin_resources(PeakShifter RESOURCES "${VST3_SDK_PATH}/LICENSE.txt")
 
+option(PEAKSHIFTER_AU "Build the self-contained macOS Audio Unit" OFF)
+if(PEAKSHIFTER_AU)
+    include(formats/AU.cmake)
+endif()
+
 include(CTest)
 if(BUILD_TESTING)
     add_executable(PeakShifterDspTests DspTests.cpp)
