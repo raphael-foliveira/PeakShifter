@@ -1,0 +1,45 @@
+name: Publish validated AU for v0.5.0
+on:
+  push:
+    branches: [publish-au-050]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: raphael-foliveira/PeakShifter
+    steps:
+      - name: Verify and publish AU
+        run: |
+          set -euo pipefail
+          gh release view v0.5.0 --json body --jq .body > notes.md
+          gh api repos/$GH_REPO/actions/artifacts/16672564119/zip > artifact.zip
+          echo '3b0c374cbed91e4be7b943432f53358b5eb7b4cb78e47bd09bfda66a4bf6b7b2  artifact.zip' | sha256sum -c -
+          file=PeakShifter-0.5.0-AU-macOS-Universal-Preview.zip
+          unzip -p artifact.zip PeakShifter-AU-macOS-Universal-Preview.zip > "$file"
+          unzip -t "$file"
+          unzip -Z1 "$file" | grep -Fx 'PeakShifter.component/Contents/MacOS/PeakShifter'
+          if ! gh release view v0.5.0 --json assets --jq '.assets[].name' | grep -Fx "$file"; then
+            gh release upload v0.5.0 "$file"
+          fi
+          gh release download v0.5.0 -p "$file" -D verify
+          cmp "$file" "verify/$file"
+          sha256sum "$file"
+          if ! grep -Fq 'Audio Unit preview for Logic Pro' notes.md; then
+            cat >> notes.md <<'EOF'
+
+          ### Audio Unit preview for Logic Pro
+
+          Download **PeakShifter-0.5.0-AU-macOS-Universal-Preview.zip** and unzip it. Quit Logic Pro, then use Finder’s Go to Folder (Shift–Command–G) to open `/Library/Audio/Plug-Ins/Components/`. Copy the entire `PeakShifter.component` there. Reopen Logic and look under **Audio Units → DundasDSP → PeakShifter**. No separate VST3 installation is needed.
+
+          The bundle includes Intel and Apple silicon builds. It passed Apple’s auval and mono/stereo rendering tests on Intel. Testing in Logic and native Apple silicon testing are still pending. The preview is ad hoc signed and has no Apple notarization, so macOS may block it.
+
+          [AU source and build workflow](https://github.com/raphael-foliveira/PeakShifter/tree/1178b77c0ef38ab7c0e8b59fb4cdd85dfd37ead0)
+          EOF
+            gh release edit v0.5.0 --notes-file notes.md
+          fi
+          gh release view v0.5.0 --json assets --jq '.assets[] | [.name,.size,.url]'
