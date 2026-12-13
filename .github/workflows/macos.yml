@@ -27,18 +27,18 @@ jobs:
           -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY=-
       - name: Build and validate
         run: |
-          cmake --build build --config Release --target ClickTamer ClickTamerDspTests ClickTamerEditorMacTests --parallel 3
+          cmake --build build --config Release --target PeakShifter PeakShifterDspTests PeakShifterEditorMacTests --parallel 3
           ctest --test-dir build -C Release --output-on-failure
       - name: Package Universal VST3
         run: |
-          bundle="build/VST3/Release/ClickTamer.vst3"
-          lipo "$bundle/Contents/MacOS/ClickTamer" -verify_arch arm64 x86_64
+          bundle="build/VST3/Release/PeakShifter.vst3"
+          lipo "$bundle/Contents/MacOS/PeakShifter" -verify_arch arm64 x86_64
           codesign --verify --strict "$bundle"
           mkdir -p dist
-          ditto -c -k --keepParent "$bundle" dist/ClickTamer-macOS-Universal-Preview.zip
+          ditto -c -k --keepParent "$bundle" dist/PeakShifter-macOS-Universal-Preview.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: ClickTamer-macOS-Universal
+          name: PeakShifter-macOS-Universal
           path: dist/*.zip
           if-no-files-found: error
 
@@ -51,7 +51,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: ClickTamer-macOS-Universal
+          name: PeakShifter-macOS-Universal
           path: dist
       - name: Attach build to the published release
         env:

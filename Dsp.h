@@ -4,7 +4,7 @@
 #include <array>
 #include <cmath>
 
-namespace click {
+namespace peakshifter {
 
 enum Parameter : unsigned {
     emphasis, threshold, frequency, output, bypass, oversampling, shape,
@@ -16,7 +16,7 @@ constexpr double bandGainLimitDb = 24.0;
 inline double fromLog(double n, double lo, double hi) { return lo * std::pow(hi / lo, n); }
 inline double toLog(double x, double lo, double hi) { return std::log(std::max(lo, x) / lo) / std::log(hi / lo); }
 inline const std::array<double, parameterCount> defaults {
-    6.0 / 18.0, 27.0 / 36.0, 0.5041489057958163, 0.5, 0.0, 1.0, 0.0,
+    6.0 / 18.0, 35.0 / 36.0, 0.5041489057958163, 0.5, 0.0, 1.0, 0.0,
     1.0, 1.0 / 3.0, 0.5, toLog(250, 20, 20000), toLog(std::sqrt(0.5), 0.25, 8),
     1.0, 0.5, toLog(3500, 20, 20000), toLog(std::sqrt(0.5), 0.25, 8),
     0.0, 0.0, 0.0, 1.0, 0.0, 0.5
@@ -469,4 +469,4 @@ private:
     std::array<double, Channel4::taps> fir4 {};
 };
 
-} // namespace click
+} // namespace peakshifter

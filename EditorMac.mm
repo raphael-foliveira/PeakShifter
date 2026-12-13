@@ -7,7 +7,7 @@
 
 using namespace Steinberg;
 using namespace Steinberg::Vst;
-using namespace click;
+using namespace peakshifter;
 
 namespace {
 constexpr int width = 600, height = 618, compactHeight = 366;
@@ -61,13 +61,13 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
 }
 }
 
-@interface CTMacEditorView : NSView
+@interface DundasPeakShifterView : NSView
 @property(nonatomic, copy) void (^requestHeight)(int);
 - (instancetype)initWithController:(Controller*)controller;
 - (void)stop;
 @end
 
-@implementation CTMacEditorView {
+@implementation DundasPeakShifterView {
     Controller* _controller;
     Values _values;
     NSMutableDictionary<NSNumber*, NSControl*>* _controls;
@@ -115,13 +115,13 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
 
     _controller->pollMeters();
     [self refresh];
-    __weak CTMacEditorView* weakView = self;
+    __weak DundasPeakShifterView* weakView = self;
     _timer = [NSTimer timerWithTimeInterval:0.04 repeats:YES block:^(NSTimer*) { [weakView refresh]; }];
     [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];
     return self;
 }
 
-- (void)addSlider:(click::Parameter)id label:(NSString*)label x:(CGFloat)x y:(CGFloat)y length:(CGFloat)length
+- (void)addSlider:(peakshifter::Parameter)id label:(NSString*)label x:(CGFloat)x y:(CGFloat)y length:(CGFloat)length
 {
     NSSlider* slider = [[NSSlider alloc] initWithFrame:NSMakeRect(x, y, length, 22)];
     slider.minValue = 0;
@@ -137,7 +137,7 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
     [self addSubview:readout];
 }
 
-- (void)addSegments:(click::Parameter)id names:(NSArray<NSString*>*)names frame:(NSRect)frame
+- (void)addSegments:(peakshifter::Parameter)id names:(NSArray<NSString*>*)names frame:(NSRect)frame
 {
     NSSegmentedControl* control = [NSSegmentedControl segmentedControlWithLabels:names
         trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(controlChanged:)];
@@ -145,7 +145,7 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
     [self registerControl:control forParameter:id];
 }
 
-- (void)addBandKnob:(click::Parameter)id label:(NSString*)label center:(CGFloat)x tint:(NSColor*)tint
+- (void)addBandKnob:(peakshifter::Parameter)id label:(NSString*)label center:(CGFloat)x tint:(NSColor*)tint
 {
     NSSlider* dial = [[NSSlider alloc] initWithFrame:NSMakeRect(x - 21, 524, 42, 42)];
     dial.sliderType = NSSliderTypeCircular;
@@ -177,7 +177,7 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
     [self addBandKnob:ids.q label:(index ? @"Band B Q" : @"Band A Q") center:x + 232 tint:tint];
 }
 
-- (void)registerControl:(NSControl*)control forParameter:(click::Parameter)id
+- (void)registerControl:(NSControl*)control forParameter:(peakshifter::Parameter)id
 {
     control.tag = id;
     control.target = self;
@@ -186,7 +186,7 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
     [self addSubview:control];
 }
 
-- (void)setParameter:(click::Parameter)id value:(double)value
+- (void)setParameter:(peakshifter::Parameter)id value:(double)value
 {
     value = std::clamp(value, 0.0, 1.0);
     _controller->setParamNormalized(id, value);
@@ -195,7 +195,7 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
 
 - (void)controlChanged:(NSControl*)sender
 {
-    const auto id = static_cast<click::Parameter>(sender.tag);
+    const auto id = static_cast<peakshifter::Parameter>(sender.tag);
     double value = sender.doubleValue;
     if (id == bypass) {
         value = _controller->getParamNormalized(bypass) >= 0.5 ? 0.0 : 1.0;
@@ -484,7 +484,7 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
 }
 @end
 
-namespace click {
+namespace peakshifter {
 namespace {
 class EditorMac final : public CPluginView {
 public:
@@ -502,7 +502,7 @@ public:
     tresult PLUGIN_API attached(void* parent, FIDString type) override
     {
         if (!parent || view || isPlatformTypeSupported(type) != kResultTrue) return kResultFalse;
-        view = [[CTMacEditorView alloc] initWithController:owner.get()];
+        view = [[DundasPeakShifterView alloc] initWithController:owner.get()];
         if (!view) return kResultFalse;
         [view setFrameSize:NSMakeSize(width, rect.getHeight())];
         view.requestHeight = ^(int h) {
@@ -531,7 +531,7 @@ public:
 
 private:
     IPtr<Controller> owner;
-    CTMacEditorView* view = nil;
+    DundasPeakShifterView* view = nil;
 };
 }
 

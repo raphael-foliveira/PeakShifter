@@ -14,14 +14,14 @@
 using namespace Steinberg;
 using namespace Steinberg::Vst;
 
-namespace click {
+namespace peakshifter {
 
 const FUID processorId(0x2C771D4E, 0x8BD040DC, 0xA2E09F1F, 0x4A5A8B01);
 const FUID controllerId(0x362FAFF2, 0xDE94494C, 0xB16403C5, 0xDA330A73);
-constexpr std::array<const char*, 3> modeMessages { "ClickTamer.Off", "ClickTamer.2x", "ClickTamer.4x" };
-constexpr char curveRateMessage[] = "ClickTamer.CurveSampleRate";
-constexpr char clipMeterRequest[] = "ClickTamer.ClipMeterRequest";
-constexpr char clipMeterResponse[] = "ClickTamer.ClipMeterResponse";
+constexpr std::array<const char*, 3> modeMessages { "PeakShifter.Off", "PeakShifter.2x", "PeakShifter.4x" };
+constexpr char curveRateMessage[] = "PeakShifter.CurveSampleRate";
+constexpr char clipMeterRequest[] = "PeakShifter.ClipMeterRequest";
+constexpr char clipMeterResponse[] = "PeakShifter.ClipMeterResponse";
 
 static bool readState(IBStream* state, Values& values)
 {
@@ -469,12 +469,12 @@ tresult PLUGIN_API Controller::setParamNormalized(ParamID id, ParamValue value)
     return result;
 }
 
-} // namespace click
+} // namespace peakshifter
 
-BEGIN_FACTORY_DEF("Click Tamer", "", "")
-DEF_CLASS2(INLINE_UID_FROM_FUID(click::processorId), PClassInfo::kManyInstances, kVstAudioEffectClass,
-           "Click Tamer", Vst::kDistributable, "Fx|Distortion", "0.4.0", kVstVersionString,
-           click::Processor::create)
-DEF_CLASS2(INLINE_UID_FROM_FUID(click::controllerId), PClassInfo::kManyInstances, kVstComponentControllerClass,
-           "Click Tamer Controller", 0, "", "0.4.0", kVstVersionString, click::Controller::create)
+BEGIN_FACTORY_DEF("DundasDSP", "", "")
+DEF_CLASS2(INLINE_UID_FROM_FUID(peakshifter::processorId), PClassInfo::kManyInstances, kVstAudioEffectClass,
+           "PeakShifter", Vst::kDistributable, "Fx|Distortion", "0.5.0", kVstVersionString,
+           peakshifter::Processor::create)
+DEF_CLASS2(INLINE_UID_FROM_FUID(peakshifter::controllerId), PClassInfo::kManyInstances, kVstComponentControllerClass,
+           "PeakShifter Controller", 0, "", "0.5.0", kVstVersionString, peakshifter::Controller::create)
 END_FACTORY

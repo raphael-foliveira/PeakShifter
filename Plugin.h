@@ -6,7 +6,7 @@
 #include <cmath>
 #include <algorithm>
 
-namespace click {
+namespace peakshifter {
 
 struct MeterReading { double reduction, input, output; };
 
@@ -46,4 +46,4 @@ private:
     std::atomic<float> inputPeak {0}, outputPeak {0};
 };
 
-} // namespace click
+} // namespace peakshifter

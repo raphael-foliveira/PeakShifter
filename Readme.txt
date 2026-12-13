@@ -1,23 +1,23 @@
-Click Tamer 0.4.0
+PeakShifter 0.5.0 by DundasDSP
 Windows x64 VST3 audio effect
 
 INSTALL
 
-Extract the ZIP. Copy the entire "ClickTamer.vst3" folder into
+Extract the ZIP. Copy the entire "PeakShifter.vst3" folder into
 C:\Program Files\Common Files\VST3 and rescan plug-ins in your DAW.
 The system folder may require administrator approval. If your DAW scans
 per-user VST3 plug-ins, you can use %LOCALAPPDATA%\Programs\Common\VST3.
 
-Insert Click Tamer on a kick track or kick-only bus so you can shape the
+Insert PeakShifter on a kick track or kick-only bus so you can shape the
 attack independently of the rest of the kit. If your drum instrument uses
 multiple outputs, route the kick to a dedicated return in your DAW and
-insert Click Tamer there.
+insert PeakShifter there.
 
 FIRST PASS
 
 1. Loop a few hits, including quieter and louder velocities.
 2. Turn Emphasis on and drag Band B slightly upward for a 3.50 kHz high shelf.
-3. Lower Threshold from 0 dBFS until the sharp edge backs off. If the low
+3. Lower Threshold from -1 dBFS until the sharp edge backs off. If the low
    end starts losing weight, raise Threshold and try a little more Emphasis.
 4. Drag Band B left or right to find which part of the attack needs softening.
 5. Level-match with Output and compare using Bypass.
@@ -84,5 +84,5 @@ Turn High-pass fully down or Low-pass fully up to switch it off. Double-click
 either knob to reset it to Off. The dotted trace shows their combined linear
 response. Bypass skips both cuts.
 
-Click Tamer supports mono and stereo. At unity Output with the cuts
+PeakShifter supports mono and stereo. At unity Output with the cuts
 off, the signal stays flat below the knee apart from oversampling delay.

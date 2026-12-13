@@ -2,7 +2,7 @@
 #include <cstdlib>
 #include <iostream>
 
-using namespace click;
+using namespace peakshifter;
 
 static void require(bool condition, const char* message)
 {
@@ -159,6 +159,7 @@ static void checkShelves()
 int main()
 {
     checkShelves();
+    require(plain(threshold, defaults[threshold]) == -1.0, "New threshold defaults to -1 dBFS");
     require(defaults[emphasisOn] == 0.0, "New instances start with emphasis off");
     require(plain(inputGain, defaults[inputGain]) == 0, "Input starts at unity");
     for (double os : {0.0, 0.5, 1.0}) {
@@ -178,7 +179,7 @@ int main()
                 const auto expected = i == latencyFor(modeFor(os)) ? 0.01 * factor : 0.0;
                 require(std::abs(y - expected) < 1e-12, "Input gain preserves dry bypass and latency");
             }
-            for (int i = 0; i < 1000; ++i) driven.process(0, 0.2);
+            for (int i = 0; i < 1000; ++i) driven.process(0, 0.3);
             require((driven.takePeakReduction() > 0) == (dry == 0), "Drive hits the clipper only when active");
         }
     }
@@ -238,6 +239,7 @@ int main()
     require(std::abs(engine.process(0, -0.9) + ceiling) < 1e-14, "Hard clip clamps the opposite polarity");
 
     auto advanced = defaults;
+    advanced[threshold] = normalized(threshold, -9);
     advanced[emphasisOn] = 1.0;
     advanced[eqMode] = 1.0;
     advanced[aType] = 2.0 / 3.0;

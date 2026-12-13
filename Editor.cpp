@@ -12,11 +12,11 @@ using namespace Steinberg;
 using namespace Steinberg::Vst;
 using namespace Gdiplus;
 
-namespace click {
+namespace peakshifter {
 namespace {
 
 constexpr int width = 600, height = 618, compactHeight = 366;
-constexpr wchar_t windowClass[] = L"ClickTamerEditor_2C771D4E";
+constexpr wchar_t windowClass[] = L"PeakShifterEditor_2C771D4E";
 const ViewRect initialRect(0, 0, width, height);
 const Color chassis(32, 42, 42), rail(35, 47, 48), railEdge(74, 88, 87);
 const Color paper(237, 231, 214), ink(37, 52, 51), muted(168, 187, 181);
@@ -212,7 +212,7 @@ public:
         GdiplusStartupInput startup;
         if (GdiplusStartup(&graphicsToken, &startup, nullptr) != Ok)
             return kResultFalse;
-        window = CreateWindowExW(0, windowClass, L"Click Tamer", WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+        window = CreateWindowExW(0, windowClass, L"PeakShifter", WS_CHILD | WS_VISIBLE | WS_TABSTOP,
                                  0, 0, rect.getWidth(), rect.getHeight(), static_cast<HWND>(parent),
                                  nullptr, instance, this);
         if (!window) {
@@ -953,4 +953,4 @@ IPlugView* PLUGIN_API Controller::createView(FIDString type)
     return type && std::strcmp(type, ViewType::kEditor) == 0 ? new Editor(this) : nullptr;
 }
 
-} // namespace click
+} // namespace peakshifter

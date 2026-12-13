@@ -1,31 +1,31 @@
-Building Click Tamer on Windows
+Building PeakShifter on Windows
 
 Requires CMake 3.25 or later and Visual Studio 2022 with Desktop development
 with C++. Get Steinberg's VST3 SDK, including its Git submodules.
 
 git clone --recursive --branch v3.8.0_build_66 https://github.com/steinbergmedia/vst3sdk.git
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DVST3_SDK_PATH=./vst3sdk
-cmake --build build --config Release --target ClickTamer ClickTamerDspTests --parallel 1
+cmake --build build --config Release --target PeakShifter PeakShifterDspTests --parallel 1
 ctest --test-dir build -C Release --output-on-failure
 
 Pass an absolute VST3_SDK_PATH if the SDK is elsewhere. The Release build
-produces a ClickTamer.vst3 bundle under build/VST3/Release. The SDK's
+produces a PeakShifter.vst3 bundle under build/VST3/Release. The SDK's
 validator runs during the VST3 build.
 
 The project defaults to embedded MSVC debug information (/Z7). This avoids
 compiler PDB service errors such as C1902 during configuration. If an older
 build directory still fails its compiler check, configure in a fresh directory.
 
-Building Click Tamer on macOS
+Building PeakShifter on macOS
 
 Use Xcode and CMake 3.25 or later. Run the same SDK clone command above,
 then configure a Universal VST3 for Apple silicon and Intel:
 
 cmake -S . -B build -G Xcode -DVST3_SDK_PATH="$PWD/vst3sdk" -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY=-
-cmake --build build --config Release --target ClickTamer ClickTamerDspTests ClickTamerEditorMacTests --parallel 3
+cmake --build build --config Release --target PeakShifter PeakShifterDspTests PeakShifterEditorMacTests --parallel 3
 ctest --test-dir build -C Release --output-on-failure
 
-The bundle is build/VST3/Release/ClickTamer.vst3. The macOS GitHub
+The bundle is build/VST3/Release/PeakShifter.vst3. The macOS GitHub
 Actions workflow checks both binary slices and packages a preview ZIP.
 Preview bundles use ad hoc signing. Developer ID signing and Apple
 notarization are required for normal distribution through Gatekeeper.

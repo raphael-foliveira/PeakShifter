@@ -1,8 +1,8 @@
-# Click Tamer
+# PeakShifter by DundasDSP
 
-Click Tamer is a VST3 clipper for kick transients and buses, available for Windows x64 and as a Universal macOS preview. New instances open in compact mode with Emphasis off. Enable Emphasis to shape the signal before clipping and apply the inverse EQ afterward.
+PeakShifter is a VST3 clipper for kick transients and buses, available for Windows x64 and as a Universal macOS preview. New instances open in compact mode with Emphasis off. Enable Emphasis to shape the signal before clipping and apply the inverse EQ afterward.
 
-![Compact view with Emphasis off](docs/click-tamer-compact.png)
+![Compact view with Emphasis off](docs/peakshifter-compact.png)
 
 - **Clip** switches between a rounded soft knee and a hard ceiling.
 - **Oversampling** offers Off, 2×, and 4× with 0, 20, and 40 samples of plug-in latency respectively.
@@ -16,10 +16,12 @@ Drag a graph point horizontally for frequency and vertically for gain. Hold Ctrl
 
 The power icon at the top right toggles bypass. Mint means active and amber means bypassed. Switch Emphasis off to hide the graph and band controls. The filters above Emphasis stay in place. Hosts that support plug-in resize requests also shrink the editor window.
 
-![Click Tamer with input and output peak meters and the emphasis graph open](docs/click-tamer-meters.png)
+![PeakShifter with input and output peak meters and the emphasis graph open](docs/peakshifter-meters.png)
 
-New instances default to Soft with 4× oversampling, unity input gain and both band gains at 0 dB. For tracking, select Off with the transport stopped.
+New instances default to Soft with a −1 dBFS threshold, 4× oversampling, unity input gain and both band gains at 0 dB. For tracking, select Off with the transport stopped.
 
-The Windows VST3 is a folder bundle. Copy the entire `ClickTamer.vst3` folder into `C:\Program Files\Common Files\VST3` and rescan the plug-ins in your DAW.
+When upgrading from an earlier name, move the previous bundle out of your DAW’s scan paths before installing. Both versions share the same VST3 IDs.
+
+The Windows VST3 is a folder bundle. Copy the entire `PeakShifter.vst3` folder into `C:\Program Files\Common Files\VST3` and rescan the plug-ins in your DAW.
 
 See [Building.txt](Building.txt) for the build and test commands and [Readme.txt](Readme.txt) for installation and setup.
