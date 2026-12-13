@@ -20,11 +20,12 @@ jobs:
           gh api "repos/$GH_REPO/git/blobs/8b26114b135e210cf9b11ed058cbc5ad75ece92d" --jq .content | base64 -d > "$win"
           echo "3017163980adbfef2849f413971eef6d33b2591cf5b495ea97511e573ac21fa1  $win" | sha256sum -c -
           test "$(gh run view 49104886205 --json headSha,conclusion --jq '.headSha + ":" + .conclusion')" = "2b1d41f6974ee0d53cede6fb5b1d66482b856c87:success"
+          test "$(gh api repos/$GH_REPO/compare/2b1d41f6974ee0d53cede6fb5b1d66482b856c87...5ebf8f7705b7ab529da9c971a65395294ea70a19 --jq '.files[].filename')" = "docs/peakshifter-0.2.1.png"
           gh run download 49104886205 --name PeakShifter-macOS-Universal
           unzip -tq "$mac"
           unzip -tq "$win"
           sha256sum "$mac" "$win"
-          gh api "repos/$GH_REPO/tarball/2b1d41f6974ee0d53cede6fb5b1d66482b856c87" > source.tar.gz
+          gh api "repos/$GH_REPO/tarball/5ebf8f7705b7ab529da9c971a65395294ea70a19" > source.tar.gz
           mkdir src
           tar -xzf source.tar.gz -C src --strip-components=1
           unzip -q "$mac" -d mac
@@ -48,5 +49,5 @@ jobs:
 
           The Universal macOS build is a preview for Apple Silicon and Intel. It is ad-hoc signed and has not been notarized.
           END
-          gh release create v0.5.0 "$win" "$mac" --target 2b1d41f6974ee0d53cede6fb5b1d66482b856c87 --title 'PeakShifter v0.5.0 by DundasDSP' --notes-file notes.md
+          gh release create v0.5.0 "$win" "$mac" --target 5ebf8f7705b7ab529da9c971a65395294ea70a19 --title 'PeakShifter v0.5.0 by DundasDSP' --notes-file notes.md
           gh release view v0.5.0 --json url,isDraft,assets --jq '{url,isDraft,assets:[.assets[]|{name,digest,size}]}'
