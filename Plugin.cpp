@@ -16,7 +16,7 @@ using namespace Steinberg::Vst;
 
 namespace peakshifter {
 
-const FUID processorId(0x2C771D4E, 0x8BD040DC, 0xA2E09F1F, 0x4A5A8B01);
+extern const FUID processorId(0x2C771D4E, 0x8BD040DC, 0xA2E09F1F, 0x4A5A8B01);
 const FUID controllerId(0x362FAFF2, 0xDE94494C, 0xB16403C5, 0xDA330A73);
 constexpr std::array<const char*, 3> modeMessages { "PeakShifter.Off", "PeakShifter.2x", "PeakShifter.4x" };
 constexpr char curveRateMessage[] = "PeakShifter.CurveSampleRate";

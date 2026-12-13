@@ -1,0 +1,54 @@
+name: AAX Native build check
+on:
+  push:
+    branches: [aax-preview]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: juce-framework/JUCE
+          ref: 3af3ce009f6a02f6fa651008fffb5b41743a9fab
+          path: juce
+          sparse-checkout: modules/juce_audio_plugin_client/AAX/SDK
+          persist-credentials: false
+      - name: Configure
+        run: |
+          sdk="$PWD/juce/modules/juce_audio_plugin_client/AAX/SDK"
+          grep -i 'GPL v3' "$sdk/LICENSE.txt"
+          git clone --depth 1 --recursive --shallow-submodules --branch v3.8.0_build_66 https://github.com/steinbergmedia/vst3sdk.git vst3sdk
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            args=(-G "Visual Studio 17 2022" -A x64)
+          else
+            args=(-G Xcode '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' -DSMTG_BUILD_UNIVERSAL_BINARY=OFF -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY=-)
+          fi
+          cmake -S . -B build "${args[@]}" -DVST3_SDK_PATH="$PWD/vst3sdk" -DSMTG_AAX_SDK_PATH="$sdk" -DPEAKSHIFTER_AAX=ON
+      - run: cmake --build build --config Release --target PeakShifterAAX --parallel 4
+      - name: Check native module exports
+        run: |
+          module=build/AAX/Release/PeakShifter.aaxplugin/Contents
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            binary="$module/x64/PeakShifter.aaxplugin"
+          else
+            binary="$module/MacOS/PeakShifter"
+            lipo "$binary" -verify_arch arm64 x86_64
+          fi
+          python3 - "$binary" <<'PY'
+          import ctypes, pathlib, sys
+          module = ctypes.CDLL(str(pathlib.Path(sys.argv[1]).resolve()))
+          for entry in ('ACFRegisterPlugin', 'ACFStartup', 'ACFShutdown'):
+              print(entry, getattr(module, entry))
+          PY

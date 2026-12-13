@@ -65,6 +65,11 @@ if(PEAKSHIFTER_AU)
     include(formats/AU.cmake)
 endif()
 
+option(PEAKSHIFTER_AAX "Build experimental AAX Native module" OFF)
+if(PEAKSHIFTER_AAX)
+    include(formats/AAX.cmake)
+endif()
+
 include(CTest)
 if(BUILD_TESTING)
     add_executable(PeakShifterDspTests DspTests.cpp)
