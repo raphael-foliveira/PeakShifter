@@ -1,0 +1,48 @@
+name: Publish PeakShifter v0.5.1
+on:
+  push:
+    branches: [publish-051]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: raphael-foliveira/PeakShifter
+    steps:
+      - name: Check archives and publish
+        run: |
+          set -euo pipefail
+          mkdir dist
+          gh api repos/$GH_REPO/actions/artifacts/17391599216/zip > artifact.zip
+          echo '120d381801e394f896edd0a92631e6aa04d2ccf7e6e2c220ebc3af2aee8e08ef  artifact.zip' | sha256sum -c -
+          unzip -p artifact.zip PeakShifter-Windows-x64.zip > dist/PeakShifter-0.5.1-Windows-x64.zip
+          gh api repos/$GH_REPO/actions/artifacts/17391993630/zip > artifact.zip
+          echo '602cefa3370dd5ca3698ea495cb8f8f159d0e0b50168395eae32ec8956b651f4  artifact.zip' | sha256sum -c -
+          unzip -p artifact.zip PeakShifter-AU-macOS-Universal-Preview.zip > dist/PeakShifter-0.5.1-AU-macOS-Universal-Preview.zip
+          gh api repos/$GH_REPO/actions/artifacts/17392013740/zip > artifact.zip
+          echo 'a8ab8b015f189113cf155688c71e0b800b4f2cb15b1743efd30d229f565e476d  artifact.zip' | sha256sum -c -
+          unzip -p artifact.zip PeakShifter-macOS-Universal-Preview.zip > dist/PeakShifter-0.5.1-macOS-Universal-Preview.zip
+          for file in dist/*.zip; do unzip -t "$file"; done
+          unzip -p dist/*Windows*.zip PeakShifter.vst3/Contents/Resources/moduleinfo.json | grep -F '0.5.1'
+          unzip -Z1 dist/*AU*.zip | grep -Fx 'PeakShifter.component/Contents/MacOS/PeakShifter'
+          unzip -Z1 dist/*1-macOS*.zip | grep -Fx 'PeakShifter.vst3/Contents/MacOS/PeakShifter'
+          cat > notes.md <<'EOF'
+          PeakShifter’s Emphasis graph now spans **±30 dB** with grid lines every **6 dB**. The same EQ move appears 60% taller. Vertical dragging follows the new scale for both bells and shelves.
+
+          Each band still offers ±24 dB. Overlapping curves can extend beyond the display. Audio processing and saved settings are unchanged.
+
+          ### Installation
+          - **Windows x64** — Copy the entire extracted `PeakShifter.vst3` folder to `C:\Program Files\Common Files\VST3`.
+          - **macOS VST3** — Copy `PeakShifter.vst3` to `/Library/Audio/Plug-Ins/VST3/`.
+          - **macOS AU for Logic Pro** — Copy `PeakShifter.component` to `/Library/Audio/Plug-Ins/Components/`. No separate VST3 is needed.
+
+          Close your DAW before installing and reopen it afterward. The macOS previews contain Intel and Apple silicon code, tested on Intel. They are ad hoc signed and lack Apple notarization, so macOS may block them. Logic Pro and native Apple silicon testing are pending.
+          EOF
+          gh release create v0.5.1 dist/*.zip --target 8e5551e7b4d1a1efa8429ce175906c920191a1df --title "PeakShifter v0.5.1" --notes-file notes.md --latest
+          gh release download v0.5.1 -D verify
+          for file in dist/*.zip; do cmp "$file" "verify/$(basename "$file")"; done
+          gh release view v0.5.1 --json assets --jq '.assets[] | [.name,.size,.url]'
