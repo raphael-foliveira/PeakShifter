@@ -1,7 +1,7 @@
 name: Universal Audio Unit
 on:
   push:
-    branches: [au-preview]
+    branches: [main, au-preview]
   workflow_dispatch:
 permissions:
   contents: read

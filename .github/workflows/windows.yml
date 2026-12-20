@@ -1,0 +1,28 @@
+name: Windows VST3
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - run: git clone --depth 1 --recursive --shallow-submodules --branch v3.8.0_build_66 https://github.com/steinbergmedia/vst3sdk.git vst3sdk
+      - run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DVST3_SDK_PATH="$PWD/vst3sdk"
+      - run: cmake --build build --config Release --target PeakShifter PeakShifterDspTests --parallel 4
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - name: Package Windows bundle
+        run: |
+          New-Item -ItemType Directory package
+          Copy-Item build/VST3/Release/PeakShifter.vst3 package -Recurse -Force
+          Copy-Item Readme.txt package
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [IO.Compression.ZipFile]::CreateFromDirectory("$PWD/package", "$PWD/PeakShifter-Windows-x64.zip")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PeakShifter-Windows
+          path: PeakShifter-Windows-x64.zip
+          if-no-files-found: error

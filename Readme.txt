@@ -1,4 +1,4 @@
-PeakShifter 0.5.0 by DundasDSP
+PeakShifter 0.5.1 by DundasDSP
 Windows x64 VST3 audio effect
 
 INSTALL

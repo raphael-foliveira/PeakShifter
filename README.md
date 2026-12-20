@@ -1,6 +1,6 @@
 # PeakShifter by DundasDSP
 
-PeakShifter is a VST3 clipper for kick transients and buses, available for Windows x64 and as a Universal macOS preview. New instances open in compact mode with Emphasis off. Enable Emphasis to shape the signal before clipping and apply the inverse EQ afterward.
+PeakShifter is a clipper for kick transients and buses. [Download the Windows x64 VST3 or Universal macOS VST3 and AU previews](https://github.com/raphael-foliveira/PeakShifter/releases/latest). New instances open in compact mode with Emphasis off. Enable Emphasis to shape the signal before clipping and apply the inverse EQ afterward.
 
 ![Compact view with Emphasis off](docs/peakshifter-compact.png)
 
@@ -12,7 +12,7 @@ PeakShifter is a VST3 clipper for kick transients and buses, available for Windo
 - **Emphasis** has two draggable ±24 dB bands and an On/Off toggle that keeps their settings. Each band can be a low shelf, bell, or high shelf. Q (0.25–8.00) controls bell width or shelf resonance. Both bands start at Q 0.71. The dashed curve shows the inverse EQ after clipping.
 - **Filters** has an input high-pass knob to control how much bass drives the clipper and an output low-pass knob to tame generated highs. Turn High-pass fully down or Low-pass fully up to switch it off. The dotted trace shows the enabled cuts’ combined linear response.
 
-Drag a graph point horizontally for frequency and vertically for gain. Hold Ctrl before dragging vertically to adjust Q alone. Add Shift for fine adjustments. Ctrl+double-click a point to reset Q. Each band also has frequency, gain and Q knobs below the graph.
+The graph shows ±30 dB in 6 dB steps. Overlapping bands can extend beyond the display without changing the actual EQ response. Drag a graph point horizontally for frequency and vertically for gain. Hold Ctrl before dragging vertically to adjust Q alone. Add Shift for fine adjustments. Ctrl+double-click a point to reset Q. Each band also has frequency, gain and Q knobs below the graph.
 
 The power icon at the top right toggles bypass. Mint means active and amber means bypassed. Switch Emphasis off to hide the graph and band controls. The filters above Emphasis stay in place. Hosts that support plug-in resize requests also shrink the editor window.
 
@@ -25,3 +25,5 @@ When upgrading from an earlier name, move the previous bundle out of your DAW’
 The Windows VST3 is a folder bundle. Copy the entire `PeakShifter.vst3` folder into `C:\Program Files\Common Files\VST3` and rescan the plug-ins in your DAW.
 
 See [Building.txt](Building.txt) for the build and test commands and [Readme.txt](Readme.txt) for installation and setup.
+
+For Logic Pro, quit Logic and copy the unzipped `PeakShifter.component` into `/Library/Audio/Plug-Ins/Components/`. Reopen Logic and look under Audio Units → DundasDSP. The AU works independently of the VST3 installation. Both macOS previews use ad hoc signing and lack Apple notarization.

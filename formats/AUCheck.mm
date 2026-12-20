@@ -28,7 +28,7 @@ int main(int argc, char** argv)
         auto factory = reinterpret_cast<AudioComponentFactoryFunction>(dlsym(handle, "AUWrapperFactory"));
         if (!factory) { fprintf(stderr, "%s\n", dlerror()); return 1; }
         AudioComponentDescription desc {'aufx', 'PkSf', 'Dnds', 0, 0};
-        auto component = AudioComponentRegister(&desc, CFSTR("DundasDSP: PeakShifter"), 1280, factory);
+        auto component = AudioComponentRegister(&desc, CFSTR("DundasDSP: PeakShifter"), 1281, factory);
         if (!component) return 1;
         for (UInt32 channels = 1; channels <= 2; ++channels) {
             AudioUnit unit = nullptr;

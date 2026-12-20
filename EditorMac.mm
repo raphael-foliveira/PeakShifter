@@ -1,6 +1,6 @@
 #import <AppKit/AppKit.h>
 
-#include "Dsp.h"
+#include "EmphasisGraph.h"
 #include "Plugin.h"
 #include "public.sdk/source/common/pluginview.h"
 #include <cstring>
@@ -13,7 +13,7 @@ namespace {
 constexpr int width = 600, height = 618, compactHeight = 366;
 const ViewRect editorRect(0, 0, width, height);
 const NSRect graph = {{55, 331}, {510, 164}};
-constexpr double graphRange = 2 * bandGainLimitDb;
+constexpr double graphRange = plotRangeDb;
 
 NSColor* color(double r, double g, double b)
 {
@@ -324,7 +324,7 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
     caption(@"Emphasis", 23, 304, text, 14);
     if (_values[emphasisOn] < 0.5) return;
     panel(graph, color(.07, .12, .13));
-    for (int db = -48; db <= 48; db += 12) {
+    for (int db = -plotRangeDb; db <= plotRangeDb; db += plotStepDb) {
         const auto y = graphY(db);
         line(NSMakePoint(NSMinX(graph), y), NSMakePoint(NSMaxX(graph), y), db == 0 ? text : grid);
         caption([NSString stringWithFormat:@"%+d", db], 25, y - 6, text, 10);
@@ -437,7 +437,7 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
     const double fine = event.modifierFlags & NSEventModifierFlagShift ? 0.2 : 1;
     const bool bell = bandType(_values[ids.type]) == BandType::bell;
     [self setParameter:ids.frequency value:_grabFreq + (point.x - _grab.x) * fine / NSWidth(graph)];
-    [self setParameter:ids.gain value:_grabGain + (_grab.y - point.y) * fine / NSHeight(graph) * (bell ? 2 : 4)];
+    [self setParameter:ids.gain value:_grabGain + (_grab.y - point.y) * fine / NSHeight(graph) * graphGainScale(bell)];
     [self refresh];
 }
 

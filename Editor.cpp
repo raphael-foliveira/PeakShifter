@@ -1,5 +1,5 @@
 #include "Plugin.h"
-#include "Dsp.h"
+#include "EmphasisGraph.h"
 #include "public.sdk/source/common/pluginview.h"
 #include <windows.h>
 #include <windowsx.h>
@@ -46,7 +46,6 @@ constexpr float modeRow = 211, cutTop = 248, responseTop = cutTop + 62;
 constexpr float clipX = 86, clipCell = 76, osX = 397, osCell = 58;
 constexpr float powerX = 564, powerY = 36;
 constexpr float plotLeft = 55, plotTop = responseTop + 48, plotWidth = 509, plotHeight = 151;
-constexpr int plotRangeDb = static_cast<int>(2 * bandGainLimitDb);
 constexpr float bandRow = responseTop + 235, controlHeight = 30;
 constexpr float eqCenterY = bandRow + 10;
 const RectF emphasisSwitch(113, responseTop + 9, 52, 25);
@@ -342,7 +341,7 @@ private:
                     const double fine = (w & MK_SHIFT) ? 0.2 : 1.0;
                     const bool bell = bandType(controller->getParamNormalized(band.type)) == BandType::bell;
                     setValue(band.frequency, grabFrequency + (x - grabX) * fine / plotWidth);
-                    setValue(band.gain, grabGain + (grabY - y) * fine / plotHeight * (bell ? 2.0 : 4.0));
+                    setValue(band.gain, grabGain + (grabY - y) * fine / plotHeight * graphGainScale(bell));
                 } else if (dragging >= 0) {
                     const int y = GET_Y_LPARAM(l);
                     const double range = (w & MK_SHIFT ? 900.0 : 160.0) * verticalScale();
@@ -710,7 +709,7 @@ private:
         SolidBrush gridBack(Color(21, 33, 35));
         canvas.FillRectangle(&gridBack, plot);
         Pen grid(Color(48, 67, 69), 1.0f), zero(Color(86, 112, 108), 1.25f);
-        for (int db = -plotRangeDb; db <= plotRangeDb; db += 12) {
+        for (int db = -plotRangeDb; db <= plotRangeDb; db += plotStepDb) {
             const float y = plotY(db);
             canvas.DrawLine(db == 0 ? &zero : &grid, plotLeft, y, plotLeft + plotWidth, y);
             wchar_t tick[16] {};
