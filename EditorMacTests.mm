@@ -1,4 +1,5 @@
 #import <AppKit/AppKit.h>
+#include "TransferGraph.h"
 
 #include "pluginterfaces/gui/iplugview.h"
 #include "pluginterfaces/vst/ivsteditcontroller.h"
@@ -36,6 +37,17 @@ int main(int argc, char** argv)
                 passed = view->attached((__bridge void*)parent, kPlatformTypeNSView) == kResultOk;
                 if (passed) {
                     passed = parent.subviews.count == 1 && parent.subviews.firstObject.subviews.count > 0;
+                    NSButton* toggle = nil;
+                    for (NSView* child in parent.subviews.firstObject.subviews)
+                        if ([child isKindOfClass:NSButton.class] && ((NSButton*)child).tag == peakshifter::showCurve)
+                            toggle = (NSButton*)child;
+                    [toggle performClick:nil];
+                    passed = passed && toggle && controller->getParamNormalized(peakshifter::showCurve) == 1.0;
+                    const auto expanded = owned(controller->createView(ViewType::kEditor));
+                    passed = passed && expanded && expanded->getSize(&bounds) == kResultOk &&
+                        bounds.getHeight() == 366 + peakshifter::TransferGraph::height;
+                    [toggle performClick:nil];
+                    passed = passed && controller->getParamNormalized(peakshifter::showCurve) == 0.0;
                     passed = view->removed() == kResultOk && parent.subviews.count == 0 && passed;
                 }
             }

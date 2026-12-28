@@ -1,4 +1,5 @@
 #include "Dsp.h"
+#include "TransferGraph.h"
 #include <cstdlib>
 #include <iostream>
 
@@ -158,6 +159,45 @@ static void checkShelves()
 
 int main()
 {
+    for (double mode : {0., 1./3, 2./3, 1.}) {
+        for (double width : {0., 0.25, 1.}) {
+            auto v = defaults;
+            v[shape] = mode;
+            v[knee] = width;
+            v[inputGain] = normalized(inputGain, 9);
+            v[threshold] = normalized(threshold, -8);
+            v[output] = normalized(output, -4);
+            v[oversampling] = 0;
+            Engine reference;
+            reference.prepare(48000);
+            reference.reset(v);
+            const TransferGraph graph(v);
+            for (int db = TransferGraph::minimum; db <= TransferGraph::maximum; ++db) {
+                const double expected = 20 * std::log10(reference.process(0, gain(db)));
+                require(std::abs(expected - graph.outputDb(db)) < 1e-9, "Transfer tracks native DSP");
+                require(std::abs(graph.pixelY(TransferGraph::x(db) - TransferGraph::left)
+                    - TransferGraph::y(expected)) < 1e-9, "Transfer pixel mapping");
+            }
+            const auto point = graph.marker(-3);
+            require(point.visible && !point.outside && std::abs(point.px - TransferGraph::x(-12)) < 1e-9
+                && std::abs(point.py - TransferGraph::y(graph.outputDb(-12))) < 1e-9,
+                "Marker compensates for input gain once");
+            require(!graph.marker(-60).visible && !graph.marker(-35).visible, "Quiet input hides marker");
+            require(graph.marker(14).outside && graph.marker(14).px == TransferGraph::right, "Input past right edge");
+            v[bypass] = 1;
+            require(TransferGraph(v).marker(-3).px == TransferGraph::x(-3), "Bypass marker ignores gain");
+            require(TransferGraph(v).outputDb(-4) == -4, "Bypass shows unity");
+        }
+    }
+    {
+        auto v = defaults;
+        v[output] = 1;
+        v[knee] = 0;
+        const TransferGraph plot(v);
+        require(plot.marker(0).outside && plot.marker(0).py == TransferGraph::top,
+                "Output trim can push the marker above the viewport");
+        require(plot.pixelY(TransferGraph::width) < TransferGraph::top, "No false ceiling at +3");
+    }
     checkShelves();
     require(plain(threshold, defaults[threshold]) == -1.0, "New threshold defaults to -1 dBFS");
     require(defaults[emphasisOn] == 0.0, "New instances start with emphasis off");

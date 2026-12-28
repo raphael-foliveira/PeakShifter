@@ -1,6 +1,7 @@
 #import <AppKit/AppKit.h>
 
 #include "EmphasisGraph.h"
+#include "TransferGraph.h"
 #include "Plugin.h"
 #include "public.sdk/source/common/pluginview.h"
 #include <cstring>
@@ -12,7 +13,7 @@ using namespace peakshifter;
 namespace {
 constexpr int width = 600, height = 618, compactHeight = 366;
 const ViewRect editorRect(0, 0, width, height);
-const NSRect graph = {{55, 331}, {510, 164}};
+const NSRect baseGraph = {{55, 331}, {510, 164}};
 constexpr double graphRange = plotRangeDb;
 
 NSColor* color(double r, double g, double b)
@@ -33,7 +34,7 @@ void caption(NSString* text, CGFloat x, CGFloat y, NSColor* ink, CGFloat size = 
     }];
 }
 
-CGFloat graphY(double db)
+CGFloat graphY(NSRect graph, double db)
 {
     return NSMinY(graph) + NSHeight(graph) * (graphRange - std::clamp(db, -graphRange, graphRange)) / (2 * graphRange);
 }
@@ -42,6 +43,62 @@ void line(NSPoint a, NSPoint b, NSColor* ink)
 {
     [ink setStroke];
     [NSBezierPath strokeLineFromPoint:a toPoint:b];
+}
+
+void drawTransfer(const Values& values, double inDb, double outDb)
+{
+    using Plot = TransferGraph;
+    const Plot plot(values);
+    const bool off = values[bypass] >= 0.5;
+    NSColor* text = color(.75,.82,.79);
+    NSColor* grid = color(.21,.29,.28);
+    NSColor* trace = off ? color(.97,.75,.49) : color(.61,.93,.83);
+    panel(NSMakeRect(16, 248, 568, Plot::height - 4), color(.07,.12,.13));
+    caption(@"Transfer   /   Output (dBFS)", 27, 252, text);
+    caption(off ? @"Bypassed" : @"Input (dBFS)  →", 465, 252, trace);
+    NSString* reading = outDb > -60 ? [NSString stringWithFormat:@"Live OUT  %+.1f dBFS", outDb] : @"Live OUT   —";
+    caption(reading, 252, 252, outDb > 0 ? color(.97,.75,.49) : text);
+    for (int db = -36; db <= Plot::maximum; db += Plot::step) {
+        const auto x = Plot::x(db);
+        const auto y = Plot::y(db);
+        line(NSMakePoint(x, Plot::top), NSMakePoint(x, Plot::bottom), grid);
+        line(NSMakePoint(Plot::left, y), NSMakePoint(Plot::right, y), grid);
+        NSString* tick = [NSString stringWithFormat:@"%d", db];
+        caption(tick, 28, y - 6, text, 10);
+        caption(tick, x - 7, Plot::bottom + 3, text, 10);
+    }
+    NSBezierPath* unity = [NSBezierPath bezierPath];
+    const CGFloat dash[] = {4, 3};
+    [unity setLineDash:dash count:2 phase:0];
+    [unity moveToPoint:NSMakePoint(Plot::left, Plot::bottom)];
+    [unity lineToPoint:NSMakePoint(Plot::right, Plot::top)];
+    [color(.47,.55,.54) setStroke];
+    [unity stroke];
+    NSBezierPath* curve = [NSBezierPath bezierPath];
+    [curve moveToPoint:NSMakePoint(Plot::left, plot.pixelY(0))];
+    for (int i = 1; i <= Plot::width; ++i)
+        [curve lineToPoint:NSMakePoint(Plot::left + i, plot.pixelY(i))];
+    [trace setStroke];
+    curve.lineWidth = 2;
+    [NSGraphicsContext saveGraphicsState];
+    NSRectClip(NSMakeRect(Plot::left, Plot::top, Plot::width, Plot::depth));
+    [curve stroke];
+    [NSGraphicsContext restoreGraphicsState];
+    const auto marker = plot.marker(inDb);
+    if (marker.visible) {
+        const auto x = marker.px, y = marker.py;
+        NSBezierPath* guide = [NSBezierPath bezierPath];
+        [guide setLineDash:dash count:2 phase:0];
+        [guide moveToPoint:NSMakePoint(x, y)];
+        [guide lineToPoint:NSMakePoint(x, Plot::bottom)];
+        [color(.97,.75,.49) setStroke];
+        [guide stroke];
+        [color(.14,.20,.20) setFill];
+        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x-6,y-6,12,12)] fill];
+        NSColor* dot = marker.outside ? color(1,.4,.34) : color(.97,.75,.49);
+        [dot setFill];
+        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x-4,y-4,8,8)] fill];
+    }
 }
 
 void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
@@ -70,6 +127,8 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
 @implementation DundasPeakShifterView {
     Controller* _controller;
     Values _values;
+    NSRect graph;
+    NSInteger _curveHeight;
     NSMutableDictionary<NSNumber*, NSControl*>* _controls;
     NSMutableDictionary<NSNumber*, NSTextField*>* _readouts;
     NSTimer* _timer;
@@ -90,6 +149,7 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
     self = [super initWithFrame:NSMakeRect(0, 0, width, height)];
     if (!self) return nil;
     _controller = controller;
+    graph = baseGraph;
     _values = defaults;
     _rate = controller->curveSampleRate();
     _draggedBand = -1;
@@ -106,7 +166,17 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
     [power setAccessibilityLabel:@"Bypass"];
     [self registerControl:power forParameter:bypass];
     [self addSegments:shape names:@[@"Tanh", @"Cubic", @"Knee"] frame:NSMakeRect(22, 204, 158, 24)];
-    [self addSlider:knee label:@"Knee width" x:186 y:214 length:96];
+    NSButton* widthButton = [NSButton buttonWithTitle:@"25.0% ▾" target:self action:@selector(kneeMenu:)];
+    widthButton.frame = NSMakeRect(184, 202, 88, 28);
+    [widthButton setAccessibilityLabel:@"Knee width"];
+    widthButton.toolTip = @"Select knee width or adjust with the slider";
+    [self registerControl:widthButton forParameter:knee];
+    widthButton.action = @selector(kneeMenu:);
+    NSButton* curveButton = [NSButton buttonWithTitle:@"Curve" target:self action:@selector(controlChanged:)];
+    [curveButton setButtonType:NSButtonTypePushOnPushOff];
+    curveButton.frame = NSMakeRect(276, 202, 76, 28);
+    curveButton.toolTip = @"Show or hide the transfer curve";
+    [self registerControl:curveButton forParameter:showCurve];
     [self addSegments:oversampling names:@[@"Off", @"2×", @"4×"] frame:NSMakeRect(397, 204, 174, 24)];
     [self addSlider:hpFreq label:@"High-pass" x:114 y:263 length:170];
     [self addSlider:lpFreq label:@"Low-pass" x:388 y:263 length:170];
@@ -194,6 +264,54 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
     _controller->performEdit(id, value);
 }
 
+- (void)kneePreset:(NSMenuItem*)item
+{
+    [self applyWidth:item.tag / 100.0];
+}
+
+- (void)kneeSlider:(NSSlider*)slider
+{
+    [self applyWidth:slider.doubleValue];
+}
+
+- (void)applyWidth:(double)value
+{
+    if (!_controller) return;
+    const int mode = clipIndex(_controller->getParamNormalized(shape));
+    if (clipButton(mode) != 2) return;
+    if (mode == 3) {
+        _controller->beginEdit(shape);
+        [self setParameter:shape value:clipValue(2)];
+        _controller->endEdit(shape);
+    }
+    _controller->beginEdit(knee);
+    [self setParameter:knee value:value];
+    _controller->endEdit(knee);
+    [self refresh];
+}
+
+- (void)kneeMenu:(NSButton*)sender
+{
+    NSMenu* menu = [[NSMenu alloc] initWithTitle:@"Knee width"];
+    const double value = clipIndex(_values[shape]) == 3 ? 0 : _values[knee];
+    for (int percent : {0, 10, 25, 50, 75, 100}) {
+        NSString* title = [NSString stringWithFormat:@"%d%%%@", percent,
+            percent == 0 ? @"  Hard" : percent == 25 ? @"  Soft" : @""];
+        NSMenuItem* item = [menu addItemWithTitle:title action:@selector(kneePreset:) keyEquivalent:@""];
+        item.tag = percent;
+        item.target = self;
+        if (std::abs(value * 100 - percent) < 0.05) item.state = NSControlStateValueOn;
+    }
+    NSSlider* slider = [NSSlider sliderWithValue:value minValue:0 maxValue:1 target:self action:@selector(kneeSlider:)];
+    slider.frame = NSMakeRect(0, 0, 168, 26);
+    slider.continuous = YES;
+    [slider setAccessibilityLabel:@"Knee width"];
+    NSMenuItem* custom = [[NSMenuItem alloc] init];
+    custom.view = slider;
+    [menu addItem:custom];
+    [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0, NSHeight(sender.bounds)) inView:sender];
+}
+
 - (void)controlChanged:(NSControl*)sender
 {
     const auto id = static_cast<peakshifter::Parameter>(sender.tag);
@@ -205,11 +323,6 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
         value = id == shape ? clipValue(static_cast<int>(seg.selectedSegment)) : double(seg.selectedSegment) / (seg.segmentCount - 1);
     } else if ([sender isKindOfClass:NSPopUpButton.class]) {
         value = ((NSPopUpButton*)sender).indexOfSelectedItem / 3.0;
-    }
-    if (id == knee && clipIndex(_controller->getParamNormalized(shape)) == 3) {
-        _controller->beginEdit(shape);
-        [self setParameter:shape value:clipValue(2)];
-        _controller->endEdit(shape);
     }
     _controller->beginEdit(id);
     [self setParameter:id value:value];
@@ -224,7 +337,20 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
     for (unsigned id = 0; id < parameterCount; ++id)
         values[id] = _controller->getParamNormalized(id);
     const bool enabled = values[emphasisOn] >= 0.5;
-    if (!_timer || enabled != (_values[emphasisOn] >= 0.5)) {
+    const NSInteger offset = values[showCurve] >= 0.5 ? TransferGraph::height : 0;
+    if (!_timer || enabled != (_values[emphasisOn] >= 0.5) || offset != _curveHeight) {
+        if (offset != _curveHeight) {
+            [self finishDrag];
+            for (NSView* child in self.subviews) {
+                NSRect frame = child.frame;
+                if (NSMinY(frame) >= 240) {
+                    frame.origin.y += offset - _curveHeight;
+                    child.frame = frame;
+                }
+            }
+            _curveHeight = offset;
+            graph = NSOffsetRect(baseGraph, 0, offset);
+        }
         if (!enabled) [self finishDrag];
         for (const auto& ids : bands) {
             for (auto id : {ids.type, ids.frequency, ids.gain, ids.q}) {
@@ -232,11 +358,12 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
                 _readouts[@(id)].hidden = !enabled;
             }
         }
-        if (self.requestHeight) self.requestHeight(enabled ? height : compactHeight);
+        if (self.requestHeight) self.requestHeight(int((enabled ? height : compactHeight) + offset));
     }
     for (NSNumber* key in _controls) {
         unsigned id = key.unsignedIntValue;
         NSControl* control = _controls[key];
+        if (id == knee) continue;
         if (id == bypass) {
             NSButton* power = (NSButton*)control;
             if (!power.toolTip || values[id] != _values[id]) {
@@ -269,9 +396,8 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
     const int mode = clipIndex(values[shape]);
     const double widthValue = mode == 3 ? 0 : values[knee];
     _controls[@(knee)].enabled = clipButton(mode) == 2;
-    _controls[@(knee)].doubleValue = widthValue;
-    _readouts[@(knee)].stringValue = clipButton(mode) != 2 ? @"—" : widthValue == 0 ? @"0% Hard"
-        : [NSString stringWithFormat:@"%.1f%%", widthValue * 100];
+    ((NSButton*)_controls[@(knee)]).title = clipButton(mode) != 2 ? @"—" : widthValue == 0 ? @"Hard ▾"
+        : [NSString stringWithFormat:@"%.1f%% ▾", widthValue * 100];
     _readouts[@(inputGain)].stringValue = [NSString stringWithFormat:@"Input  %+.1f dB", plain(inputGain, values[inputGain])];
     _readouts[@(threshold)].stringValue = [NSString stringWithFormat:@"Threshold  %.1f dBFS", plain(threshold, values[threshold])];
     _readouts[@(output)].stringValue = [NSString stringWithFormat:@"Output  %+.1f dB", plain(output, values[output])];
@@ -303,6 +429,7 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
         self.needsDisplay = YES;
     } else if (oldLight != _light || inChanged || outChanged) {
         [self setNeedsDisplayInRect:NSMakeRect(14, 145, 572, 35)];
+        if (_curveHeight) [self setNeedsDisplayInRect:NSMakeRect(14, 248, 572, TransferGraph::height)];
     }
 }
 
@@ -311,7 +438,7 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
     const auto ids = bands[index];
     const double db = plain(ids.gain, _values[ids.gain]);
     const bool bell = bandType(_values[ids.type]) == BandType::bell;
-    return NSMakePoint(NSMinX(graph) + _values[ids.frequency] * NSWidth(graph), graphY(bell ? db : db * 0.5));
+    return NSMakePoint(NSMinX(graph) + _values[ids.frequency] * NSWidth(graph), graphY(graph, bell ? db : db * 0.5));
 }
 
 - (void)drawRect:(NSRect)dirty
@@ -330,13 +457,14 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
     drawMeter(35, @"IN", _inMeter);
     drawMeter(335, @"OUT", _outMeter);
     if (NSMaxY(dirty) < 190) return;
-    caption(@"Oversampling", 290, 209, text);
-    caption(@"Filters", 31, 263, text);
-    caption(@"Emphasis", 23, 304, text, 14);
+    caption(@"OS", 364, 209, text);
+    if (_curveHeight) drawTransfer(_values, _inMeter.level, _outMeter.level);
+    caption(@"Filters", 31, 263 + _curveHeight, text);
+    caption(@"Emphasis", 23, 304 + _curveHeight, text, 14);
     if (_values[emphasisOn] < 0.5) return;
     panel(graph, color(.07, .12, .13));
     for (int db = -plotRangeDb; db <= plotRangeDb; db += plotStepDb) {
-        const auto y = graphY(db);
+        const auto y = graphY(graph, db);
         line(NSMakePoint(NSMinX(graph), y), NSMakePoint(NSMaxX(graph), y), db == 0 ? text : grid);
         caption([NSString stringWithFormat:@"%+d", db], 25, y - 6, text, 10);
     }
@@ -361,13 +489,13 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
         const auto db = responseDb(filters.sections[0], filters.rate, hz) + responseDb(filters.sections[1], filters.rate, hz);
         const auto cutsDb = (hp ? responseDb(cuts[0], _rate, hz) : 0.0) + (lp ? responseDb(cuts[1], _rate, hz) : 0.0);
         if (i == 0) {
-            [pre moveToPoint:NSMakePoint(x, graphY(db))];
-            [post moveToPoint:NSMakePoint(x, graphY(-db))];
-            [cut moveToPoint:NSMakePoint(x, graphY(cutsDb))];
+            [pre moveToPoint:NSMakePoint(x, graphY(graph, db))];
+            [post moveToPoint:NSMakePoint(x, graphY(graph, -db))];
+            [cut moveToPoint:NSMakePoint(x, graphY(graph, cutsDb))];
         } else {
-            [pre lineToPoint:NSMakePoint(x, graphY(db))];
-            [post lineToPoint:NSMakePoint(x, graphY(-db))];
-            [cut lineToPoint:NSMakePoint(x, graphY(cutsDb))];
+            [pre lineToPoint:NSMakePoint(x, graphY(graph, db))];
+            [post lineToPoint:NSMakePoint(x, graphY(graph, -db))];
+            [cut lineToPoint:NSMakePoint(x, graphY(graph, cutsDb))];
         }
     }
     if (hp || lp) {
@@ -392,8 +520,8 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
             caption(i ? @"B" : @"A", pt.x - 3.5, pt.y - 7, color(.06,.15,.14), 10);
         }
     }
-    caption(@"A", 26, 538, mint);
-    caption(@"B", 306, 538, amber);
+    caption(@"A", 26, 538 + _curveHeight, mint);
+    caption(@"B", 306, 538 + _curveHeight, amber);
 }
 
 - (void)mouseDown:(NSEvent*)event
@@ -502,6 +630,7 @@ public:
     explicit EditorMac(Controller* controller) : CPluginView(&editorRect), owner(controller)
     {
         if (owner->getParamNormalized(emphasisOn) < 0.5) rect.bottom = compactHeight;
+        if (owner->getParamNormalized(showCurve) >= 0.5) rect.bottom += TransferGraph::height;
     }
     ~EditorMac() override { removed(); }
 
@@ -535,7 +664,8 @@ public:
     tresult PLUGIN_API onSize(ViewRect* size) override
     {
         if (!size || size->getWidth() != width ||
-            (size->getHeight() != height && size->getHeight() != compactHeight)) return kInvalidArgument;
+            (size->getHeight() != height && size->getHeight() != compactHeight &&
+             size->getHeight() != height + TransferGraph::height && size->getHeight() != compactHeight + TransferGraph::height)) return kInvalidArgument;
         [view setFrameSize:NSMakeSize(width, size->getHeight())];
         return CPluginView::onSize(size);
     }
