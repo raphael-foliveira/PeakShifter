@@ -226,10 +226,30 @@ inline double hardClip(double sample, double limit)
     return std::clamp(sample, -limit, limit);
 }
 
+// Host order preserves the released Soft and Hard automation endpoints.
+// Editor order runs from the most gradual curve to the sharpest.
+inline int clipIndex(double value) { return static_cast<int>(std::lround(3 * std::clamp(value, 0.0, 1.0))); }
+inline int clipButton(int index) { return index == 3 ? 3 : 2 - index; }
+inline double clipValue(int button) { return clipButton(button) / 3.0; }
+
+inline double tanhClip(double sample, double limit)
+{
+    return limit * std::tanh(sample / limit);
+}
+
+inline double cubicClip(double sample, double limit)
+{
+    // Unit slope at zero, flat at +/-1.5 times the ceiling.
+    if (std::abs(sample) >= 1.5 * limit)
+        return std::copysign(limit, sample);
+    const double x = sample / limit;
+    return sample * (1.0 - (4.0 / 27.0) * x * x);
+}
+
 struct Settings {
     double drive = 1.0;
     std::array<Biquad, 2> pre, inverse, cuts;
-    double limit = 1.0, trim = 1.0, dry = 0.0, hard = 0.0;
+    double limit = 1.0, trim = 1.0, dry = 0.0, hard = 0.0, cubic = 0.0, tanhWeight = 0.0;
     double highPass = 0.0, lowPass = 0.0;
 };
 
@@ -241,7 +261,11 @@ struct ClipFilter {
         const double first = preState[0].process(sample, settings.pre[0]);
         const double pre = preState[1].process(first, settings.pre[1]);
         const double soft = softClip(pre, settings.limit);
-        const double clipped = soft + settings.hard * (hardClip(pre, settings.limit) - soft);
+        double clipped = soft + settings.hard * (hardClip(pre, settings.limit) - soft);
+        if (settings.cubic > 0.0)
+            clipped += settings.cubic * (cubicClip(pre, settings.limit) - soft);
+        if (settings.tanhWeight > 0.0)
+            clipped += settings.tanhWeight * (tanhClip(pre, settings.limit) - soft);
         const double delta = clipped - pre;
         // Measure only what the clipper removes, at its internal sample rate.
         if (delta != 0.0 && settings.dry < 1.0 && std::abs(pre) > 0.0)
@@ -391,7 +415,12 @@ public:
         settings.drive = gain(plain(inputGain, values[inputGain]));
         settings.trim = gain(plain(output, values[output]));
         settings.dry = plain(bypass, values[bypass]);
-        settings.hard = plain(shape, values[shape]);
+        // Keep the original Soft and Hard endpoints. Crossfade their weights
+        // independently so a direct switch never passes through Cubic.
+        const auto clipMode = clipIndex(values[shape]);
+        settings.tanhWeight = clipMode == 2 ? 1.0 : 0.0;
+        settings.hard = clipMode == 3 ? 1.0 : 0.0;
+        settings.cubic = clipMode == 1 ? 1.0 : 0.0;
         settings.highPass = cutEnabled(hpFreq, values[hpFreq]);
         settings.lowPass = cutEnabled(lpFreq, values[lpFreq]);
         return settings;
@@ -409,6 +438,8 @@ public:
         approach(current.trim, target.trim);
         approach(current.dry, target.dry);
         approach(current.hard, target.hard);
+        approach(current.cubic, target.cubic);
+        approach(current.tanhWeight, target.tanhWeight);
         approach(current.highPass, target.highPass);
         approach(current.lowPass, target.lowPass);
     }

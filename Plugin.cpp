@@ -29,7 +29,7 @@ static bool readState(IBStream* state, Values& values)
         return false;
     IBStreamer stream(state, kLittleEndian);
     int32 version = 0;
-    if (!stream.readInt32(version) || version < 1 || version > 7)
+    if (!stream.readInt32(version) || version < 1 || version > 8)
         return false;
     values = defaults;
     const unsigned count = version == 1 ? oversampling : version == 2 ? eqMode
@@ -41,6 +41,9 @@ static bool readState(IBStream* state, Values& values)
         value = std::clamp(value, 0.0, 1.0);
     }
     values[oversampling] = static_cast<unsigned>(modeFor(values[oversampling])) * 0.5;
+    // Version 7 includes the three-position Cubic preview.
+    if (version < 8 && values[shape] == 0.5)
+        values[shape] = 1.0 / 3.0;
     if (version < 6) {
         for (const auto& ids : bands)
             values[ids.gain] = normalized(ids.gain, 36.0 * values[ids.gain] - 18.0);
@@ -167,7 +170,7 @@ public:
             return kInvalidArgument;
         IBStreamer stream(state, kLittleEndian);
         const auto values = snapshot();
-        return stream.writeInt32(7) && stream.writeDoubleArray(values.data(), parameterCount)
+        return stream.writeInt32(8) && stream.writeDoubleArray(values.data(), parameterCount)
             ? kResultOk : kResultFalse;
     }
 
@@ -374,6 +377,8 @@ tresult PLUGIN_API Controller::initialize(FUnknown* context)
     auto* shapes = new StringListParameter(STR16("Clip Mode"), shape, nullptr,
                                            ParameterInfo::kCanAutomate | ParameterInfo::kIsList);
     shapes->appendString(STR16("Soft"));
+    shapes->appendString(STR16("Cubic"));
+    shapes->appendString(STR16("Tanh"));
     shapes->appendString(STR16("Hard"));
     parameters.addParameter(shapes);
     const auto addChoice = [this](const TChar* name, Parameter id, std::initializer_list<const TChar*> items) {
@@ -473,8 +478,8 @@ tresult PLUGIN_API Controller::setParamNormalized(ParamID id, ParamValue value)
 
 BEGIN_FACTORY_DEF("DundasDSP", "", "")
 DEF_CLASS2(INLINE_UID_FROM_FUID(peakshifter::processorId), PClassInfo::kManyInstances, kVstAudioEffectClass,
-           "PeakShifter", Vst::kDistributable, "Fx|Distortion", "0.5.1", kVstVersionString,
+           "PeakShifter", Vst::kDistributable, "Fx|Distortion", "0.6.0", kVstVersionString,
            peakshifter::Processor::create)
 DEF_CLASS2(INLINE_UID_FROM_FUID(peakshifter::controllerId), PClassInfo::kManyInstances, kVstComponentControllerClass,
-           "PeakShifter Controller", 0, "", "0.5.1", kVstVersionString, peakshifter::Controller::create)
+           "PeakShifter Controller", 0, "", "0.6.0", kVstVersionString, peakshifter::Controller::create)
 END_FACTORY

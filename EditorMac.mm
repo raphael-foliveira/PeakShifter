@@ -105,7 +105,7 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
     power.image = [NSImage imageWithSystemSymbolName:@"power" accessibilityDescription:@"Bypass"];
     [power setAccessibilityLabel:@"Bypass"];
     [self registerControl:power forParameter:bypass];
-    [self addSegments:shape names:@[@"Soft", @"Hard"] frame:NSMakeRect(85, 204, 152, 24)];
+    [self addSegments:shape names:@[@"Tanh", @"Cubic", @"Soft", @"Hard"] frame:NSMakeRect(68, 204, 210, 24)];
     [self addSegments:oversampling names:@[@"Off", @"2×", @"4×"] frame:NSMakeRect(397, 204, 174, 24)];
     [self addSlider:hpFreq label:@"High-pass" x:114 y:263 length:170];
     [self addSlider:lpFreq label:@"Low-pass" x:388 y:263 length:170];
@@ -201,7 +201,7 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
         value = _controller->getParamNormalized(bypass) >= 0.5 ? 0.0 : 1.0;
     } else if ([sender isKindOfClass:NSSegmentedControl.class]) {
         NSSegmentedControl* seg = (NSSegmentedControl*)sender;
-        value = double(seg.selectedSegment) / (seg.segmentCount - 1);
+        value = id == shape ? clipValue(static_cast<int>(seg.selectedSegment)) : double(seg.selectedSegment) / (seg.segmentCount - 1);
     } else if ([sender isKindOfClass:NSPopUpButton.class]) {
         value = ((NSPopUpButton*)sender).indexOfSelectedItem / 3.0;
     }
@@ -241,7 +241,7 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
             }
         } else if ([control isKindOfClass:NSSegmentedControl.class]) {
             NSSegmentedControl* seg = (NSSegmentedControl*)control;
-            seg.selectedSegment = std::lround(values[id] * (seg.segmentCount - 1));
+            seg.selectedSegment = id == shape ? clipButton(clipIndex(values[id])) : std::lround(values[id] * (seg.segmentCount - 1));
         } else if ([control isKindOfClass:NSPopUpButton.class]) {
             [(NSPopUpButton*)control selectItemAtIndex:static_cast<NSInteger>(bandType(values[id]))];
             control.enabled = enabled;

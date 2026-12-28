@@ -1,4 +1,4 @@
-PeakShifter 0.5.1 by DundasDSP
+PeakShifter 0.6.0 by DundasDSP
 Windows x64 VST3 audio effect
 
 INSTALL
@@ -33,7 +33,9 @@ Threshold      -36 to 0 dBFS. Internal clip ceiling. The soft knee begins
 Output         -12 to +12 dB. Level trim after processing.
 Bypass          Click the power icon at the top right. Mint means active.
                 Amber means the latency-matched dry signal is playing.
-Clip mode       Soft rounds into the ceiling. Hard clamps at the ceiling.
+Clip mode       Tanh rounds peaks most gradually. Cubic reaches a flat
+                ceiling. Soft rounds only near the threshold and is the
+                default. Hard clamps at the threshold.
                 Set both band gains to 0 dB for conventional broadband clipping.
 Oversampling    Off (0 samples), 2x (20 samples), or 4x (40 samples).
                 Use Off for tracking and switch modes with playback
