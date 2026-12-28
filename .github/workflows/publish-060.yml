@@ -1,0 +1,52 @@
+name: Publish PeakShifter v0.6.0
+on:
+  push:
+    branches: [publish-060]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: raphael-foliveira/PeakShifter
+    steps:
+      - name: Check archives and publish
+        run: |
+          set -euo pipefail
+          mkdir dist
+          gh api repos/$GH_REPO/actions/artifacts/18043357987/zip > artifact.zip
+          echo '08de869af769694bc9316056ffe281aa2519c98ec393d312b95ced9a5ab64373  artifact.zip' | sha256sum -c -
+          unzip -p artifact.zip PeakShifter-Windows-x64.zip > dist/PeakShifter-0.6.0-Windows-x64.zip
+          gh api repos/$GH_REPO/actions/artifacts/18044557863/zip > artifact.zip
+          echo 'ce099de224d1df4cb48939d8db2b39edb82de039ce22db0682ad227d1a80fa06  artifact.zip' | sha256sum -c -
+          unzip -p artifact.zip PeakShifter-macOS-Universal-Preview.zip > dist/PeakShifter-0.6.0-macOS-Universal-Preview.zip
+          gh api repos/$GH_REPO/actions/artifacts/18045245796/zip > artifact.zip
+          echo 'fb12e4f7d09adaa48e3dd8b4549be6ccf0d04c2690626dd124189fa3fcc81e52  artifact.zip' | sha256sum -c -
+          unzip -p artifact.zip PeakShifter-AU-macOS-Universal-Preview.zip > dist/PeakShifter-0.6.0-AU-macOS-Universal-Preview.zip
+          for file in dist/*.zip; do unzip -t "$file"; done
+          unzip -p dist/*Windows*.zip PeakShifter.vst3/Contents/Resources/moduleinfo.json | grep -F '0.6.0'
+          unzip -Z1 dist/*AU*.zip | grep -Fx 'PeakShifter.component/Contents/MacOS/PeakShifter'
+          unzip -Z1 dist/*0-macOS*.zip | grep -Fx 'PeakShifter.vst3/Contents/MacOS/PeakShifter'
+          cat > notes.md <<'EOF'
+          PeakShifter adds two clip modes for more gradual saturation. The editor now runs from **Tanh → Cubic → Soft → Hard**.
+
+          - **Tanh** rounds peaks progressively and approaches the internal ceiling smoothly.
+          - **Cubic** uses a third-order curve that levels off at the ceiling.
+          - **Soft** remains the default. Existing Soft and Hard settings retain their sound.
+
+          Try Tanh on a bus with a little input drive, then match the output level before comparing. Both new modes work with Emphasis and all oversampling options. The DAW automation list keeps Soft and Hard at the original endpoints.
+
+          ### Installation
+          - **Windows x64** — Copy the entire extracted `PeakShifter.vst3` folder to `C:\Program Files\Common Files\VST3`.
+          - **macOS VST3** — Copy `PeakShifter.vst3` to `/Library/Audio/Plug-Ins/VST3/`.
+          - **macOS AU for Logic Pro** — Copy `PeakShifter.component` to `/Library/Audio/Plug-Ins/Components/`. No separate VST3 is needed.
+
+          Close your DAW before installing and reopen it afterward. The macOS previews contain Intel and Apple silicon code, tested on Intel. They are ad hoc signed and lack Apple notarization, so macOS may block them. Logic Pro and native Apple silicon testing are pending.
+          EOF
+          gh release create v0.6.0 dist/*.zip --target 725d1d4a2f8c741f4d7c6d8f92e067e541180d79 --title "PeakShifter v0.6.0" --notes-file notes.md --latest
+          gh release download v0.6.0 -D verify
+          for file in dist/*.zip; do cmp "$file" "verify/$(basename "$file")"; done
+          gh release view v0.6.0 --json assets --jq '.assets[] | [.name,.size,.url]'
