@@ -157,8 +157,85 @@ static void checkShelves()
     }
 }
 
+static void testBias()
+{
+    require(bias == 24 && defaults[bias] == 0 && plain(bias, 0.5) == 50, "Bias is appended and defaults off");
+    for (double mode : {0.0, 1.0/3, 2.0/3, 1.0}) {
+        auto v = defaults;
+        v[shape] = mode;
+        v[threshold] = 1;
+        const TransferGraph original(v);
+        v[bias] = 0.75;
+        const TransferGraph asymmetric(v);
+        require(!original.split() && asymmetric.split(), "Show both transfer curves only with bias");
+        require(asymmetric.outputDb(0) < asymmetric.outputDb(0, true) &&
+                asymmetric.outputDb(0, true) == original.outputDb(0), "Negative half retains original threshold");
+        for (double amount : {0.0, 0.25, 0.75, 1.0}) {
+            v[bias] = amount;
+            auto settings = transferSettings(v);
+            require(shapeSample(0, settings) == 0, "Bias maps silence to silence");
+            double last = -1;
+            for (int i = -2000; i <= 2000; ++i) {
+                const double x = i / 500.0;
+                const double y = shapeSample(x, settings);
+                require(y >= last - 1e-14 && std::abs(y) <= 1.0 + 1e-14, "Biased transfer bounded and monotonic");
+                if (amount == 0 || x < 0)
+                    require(y == shapeAtLimit(x, settings, 1), "Original symmetric processing");
+                last = y;
+            }
+        }
+        for (double os : {0.0, 0.5, 1.0}) {
+            v[oversampling] = os;
+            for (double amount : {0.0, 0.75}) {
+                v[bias] = amount;
+                Engine engine;
+                engine.prepare(48000);
+                engine.reset(v);
+                constexpr int samples = 48000;
+                double dc = 0, real = 0, imaginary = 0;
+                for (int i = -samples; i < samples; ++i) {
+                    const double phase = 2 * pi * 500 * i / samples;
+                    const double out = engine.process(0, 0.95 * std::sin(phase));
+                    require(engine.process(1, 0) == 0, "Independent DC estimates");
+                    if (i >= 0) {
+                        dc += out;
+                        real += out * std::cos(2 * phase);
+                        imaginary += out * std::sin(2 * phase);
+                    }
+                }
+                const double h2 = 2 * std::hypot(real, imaginary) / samples;
+                // The finite downsampling filter can fold a tiny amount of
+                // high-frequency energy back to DC. Require < -160 dBFS there.
+                require(std::abs(dc / samples) < (os == 0 ? 1e-12 : 1e-8), "Steady-state DC removed");
+                require(amount == 0 ? h2 < 1e-10 : h2 > 0.01, "Bias produces a measurable second harmonic");
+                if (amount > 0)
+                    std::cout << "mode=" << clipIndex(mode) << " OS=" << (1 << int(2 * os))
+                              << " H2=" << 20*std::log10(h2) << " dBFS DC=" << dc / samples << '\n';
+            }
+        }
+    }
+    for (double rate : {44100.0, 96000.0, 192000.0}) {
+        auto v = defaults;
+        Engine engine;
+        engine.prepare(rate);
+        engine.reset(v);
+        v[bias] = 1;
+        const auto target = engine.settingsFor(v);
+        for (int i=0; i<4096; ++i) {
+            engine.advance(target);
+            require(std::isfinite(engine.process(0, 0.9)), "Bias automation stays finite");
+        }
+        v[bypass] = 1;
+        engine.reset(v);
+        require(!TransferGraph(v).split(), "Bypass hides the split");
+        for (int i=0; i<128; ++i)
+            require(engine.process(0, i == 0 ? 1 : 0) == (i == 40 ? 1 : 0), "Biased bypass remains dry");
+    }
+}
+
 int main()
 {
+    testBias();
     for (double mode : {0., 1./3, 2./3, 1.}) {
         for (double width : {0., 0.25, 1.}) {
             auto v = defaults;
