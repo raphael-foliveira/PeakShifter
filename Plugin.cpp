@@ -484,8 +484,8 @@ tresult PLUGIN_API Controller::setParamNormalized(ParamID id, ParamValue value)
 
 BEGIN_FACTORY_DEF("DundasDSP", "", "")
 DEF_CLASS2(INLINE_UID_FROM_FUID(peakshifter::processorId), PClassInfo::kManyInstances, kVstAudioEffectClass,
-           "PeakShifter", Vst::kDistributable, "Fx|Distortion", "0.7.0", kVstVersionString,
+           "PeakShifter", Vst::kDistributable, "Fx|Distortion", "0.7.1", kVstVersionString,
            peakshifter::Processor::create)
 DEF_CLASS2(INLINE_UID_FROM_FUID(peakshifter::controllerId), PClassInfo::kManyInstances, kVstComponentControllerClass,
-           "PeakShifter Controller", 0, "", "0.7.0", kVstVersionString, peakshifter::Controller::create)
+           "PeakShifter Controller", 0, "", "0.7.1", kVstVersionString, peakshifter::Controller::create)
 END_FACTORY

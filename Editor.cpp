@@ -317,8 +317,6 @@ private:
                 if (id == bypass || id == emphasisOn || id == showCurve) {
                     if (message == WM_LBUTTONDOWN)
                         edit(id, 1.0 - controller->getParamNormalized(id));
-                } else if (id == knee && logicalX(mouseX) >= 250) {
-                    if (message == WM_LBUTTONDOWN) chooseKnee(hwnd);
                 } else if (id == aType || id == bType) {
                     if (message == WM_LBUTTONDOWN)
                         chooseBandType(hwnd, id);
@@ -362,6 +360,12 @@ private:
             case WM_CAPTURECHANGED:
                 endDrag();
                 return 0;
+            case WM_RBUTTONUP:
+                if (hit(GET_X_LPARAM(l), GET_Y_LPARAM(l)) == knee) {
+                    chooseKnee(hwnd);
+                    return 0;
+                }
+                break;
             case WM_MOUSEWHEEL: {
                 POINT point { GET_X_LPARAM(l), GET_Y_LPARAM(l) };
                 ScreenToClient(hwnd, &point);
@@ -479,7 +483,7 @@ private:
         if (py >= modeRow && py <= modeRow + 31) {
             if (px >= clipX && px <= clipX + 3 * clipCell)
                 return shape;
-            if (px >= 193 && px <= 272 && enabled(knee)) return knee;
+            if (px >= 193 && px <= 280 && enabled(knee)) return knee;
             if (px >= 282 && px <= 348) return showCurve;
             if (px >= osX && px <= osX + 3 * osCell)
                 return oversampling;
@@ -853,14 +857,14 @@ private:
         const double widthValue = controlValue(knee);
         wchar_t kneeText[24];
         swprintf_s(kneeText, L"%.1f%%", widthValue * 100);
-        finish(canvas, RectF(193, modeRow, 79, 31), 8, Color(45, 61, 60), ink,
-               hasFocus && focused == knee ? mint : railEdge);
-        const auto tint = activeKnee && !off ? mint : muted;
+        const auto saved = canvas.Save();
+        canvas.TranslateTransform(212.f, modeRow + 15.f);
+        canvas.ScaleTransform(0.34f, 0.34f);
+        knob(canvas, 0, 0, static_cast<float>(widthValue), hasFocus && focused == knee,
+             off || !activeKnee, mint);
+        canvas.Restore(saved);
         label(canvas, !activeKnee ? L"—" : widthValue == 0 ? L"Hard" : kneeText,
-              193, modeRow, 58, 30, 12, tint, true, true);
-        Pen arrow(tint, 1.5f);
-        canvas.DrawLine(&arrow, 255.f, modeRow + 14, 259.f, modeRow + 18);
-        canvas.DrawLine(&arrow, 259.f, modeRow + 18, 263.f, modeRow + 14);
+              231, modeRow, 49, 30, 12, activeKnee && !off ? mint : muted, true, true);
         finish(canvas, RectF(282, modeRow, 66, 31), 8,
                curveVisible ? Color(128, 214, 194) : Color(45, 61, 60),
                curveVisible ? Color(95, 183, 166) : ink, hasFocus && focused == showCurve ? mint : railEdge);

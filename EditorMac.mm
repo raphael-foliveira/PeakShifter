@@ -166,12 +166,11 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
     [power setAccessibilityLabel:@"Bypass"];
     [self registerControl:power forParameter:bypass];
     [self addSegments:shape names:@[@"Tanh", @"Cubic", @"Knee"] frame:NSMakeRect(22, 204, 158, 24)];
-    NSButton* widthButton = [NSButton buttonWithTitle:@"25.0% ▾" target:self action:@selector(kneeMenu:)];
-    widthButton.frame = NSMakeRect(184, 202, 88, 28);
-    [widthButton setAccessibilityLabel:@"Knee width"];
-    widthButton.toolTip = @"Select knee width or adjust with the slider";
-    [self registerControl:widthButton forParameter:knee];
-    widthButton.action = @selector(kneeMenu:);
+    [self addBandKnob:knee label:@"Knee width" center:207 tint:color(.61,.93,.83)];
+    _controls[@(knee)].frame = NSMakeRect(188, 197, 38, 38);
+    _controls[@(knee)].toolTip = @"Adjust knee width. Right-click for presets.";
+    _controls[@(knee)].menu = [self widthPresets];
+    _readouts[@(knee)].frame = NSMakeRect(224, 207, 52, 18);
     NSButton* curveButton = [NSButton buttonWithTitle:@"Curve" target:self action:@selector(controlChanged:)];
     [curveButton setButtonType:NSButtonTypePushOnPushOff];
     curveButton.frame = NSMakeRect(276, 202, 76, 28);
@@ -269,11 +268,6 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
     [self applyWidth:item.tag / 100.0];
 }
 
-- (void)kneeSlider:(NSSlider*)slider
-{
-    [self applyWidth:slider.doubleValue];
-}
-
 - (void)applyWidth:(double)value
 {
     if (!_controller) return;
@@ -290,32 +284,27 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
     [self refresh];
 }
 
-- (void)kneeMenu:(NSButton*)sender
+- (NSMenu*)widthPresets
 {
     NSMenu* menu = [[NSMenu alloc] initWithTitle:@"Knee width"];
-    const double value = clipIndex(_values[shape]) == 3 ? 0 : _values[knee];
     for (int percent : {0, 10, 25, 50, 75, 100}) {
         NSString* title = [NSString stringWithFormat:@"%d%%%@", percent,
             percent == 0 ? @"  Hard" : percent == 25 ? @"  Soft" : @""];
         NSMenuItem* item = [menu addItemWithTitle:title action:@selector(kneePreset:) keyEquivalent:@""];
         item.tag = percent;
         item.target = self;
-        if (std::abs(value * 100 - percent) < 0.05) item.state = NSControlStateValueOn;
     }
-    NSSlider* slider = [NSSlider sliderWithValue:value minValue:0 maxValue:1 target:self action:@selector(kneeSlider:)];
-    slider.frame = NSMakeRect(0, 0, 168, 26);
-    slider.continuous = YES;
-    [slider setAccessibilityLabel:@"Knee width"];
-    NSMenuItem* custom = [[NSMenuItem alloc] init];
-    custom.view = slider;
-    [menu addItem:custom];
-    [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0, NSHeight(sender.bounds)) inView:sender];
+    return menu;
 }
 
 - (void)controlChanged:(NSControl*)sender
 {
     const auto id = static_cast<peakshifter::Parameter>(sender.tag);
     double value = sender.doubleValue;
+    if (id == knee) {
+        [self applyWidth:value];
+        return;
+    }
     if (id == bypass) {
         value = _controller->getParamNormalized(bypass) >= 0.5 ? 0.0 : 1.0;
     } else if ([sender isKindOfClass:NSSegmentedControl.class]) {
@@ -396,8 +385,9 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
     const int mode = clipIndex(values[shape]);
     const double widthValue = mode == 3 ? 0 : values[knee];
     _controls[@(knee)].enabled = clipButton(mode) == 2;
-    ((NSButton*)_controls[@(knee)]).title = clipButton(mode) != 2 ? @"—" : widthValue == 0 ? @"Hard ▾"
-        : [NSString stringWithFormat:@"%.1f%% ▾", widthValue * 100];
+    _controls[@(knee)].doubleValue = widthValue;
+    _readouts[@(knee)].stringValue = clipButton(mode) != 2 ? @"—" : widthValue == 0 ? @"Hard"
+        : [NSString stringWithFormat:@"%.1f%%", widthValue * 100];
     _readouts[@(inputGain)].stringValue = [NSString stringWithFormat:@"Input  %+.1f dB", plain(inputGain, values[inputGain])];
     _readouts[@(threshold)].stringValue = [NSString stringWithFormat:@"Threshold  %.1f dBFS", plain(threshold, values[threshold])];
     _readouts[@(output)].stringValue = [NSString stringWithFormat:@"Output  %+.1f dB", plain(output, values[output])];

@@ -1,4 +1,4 @@
-PeakShifter 0.7.0 by DundasDSP
+PeakShifter 0.7.1 by DundasDSP
 Windows x64 VST3 audio effect
 
 INSTALL
@@ -37,8 +37,8 @@ Clip mode       Tanh rounds peaks most gradually. Cubic reaches a flat
                 ceiling. Knee sets the width of the rounded transition.
                 0% hard clips, 25% matches the original Soft default,
                 and 100% rounds from zero to twice the threshold.
-                Open the width menu for presets. Drag the number on Windows
-                or use the slider in the menu on macOS. Tanh and Cubic ignore knee width.
+                Turn the Knee dial or right-click it for presets.
+                Tanh and Cubic ignore knee width.
                 Set both band gains to 0 dB for conventional broadband clipping.
 Curve           Toggle the transfer graph. The display setting is saved
                 per instance and starts off. Horizontal input and vertical output levels in dBFS.
