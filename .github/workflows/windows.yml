@@ -1,7 +1,7 @@
 name: Windows VST3
 on:
   push:
-    branches: [main]
+    branches: [test-060]
   workflow_dispatch:
 permissions:
   contents: read

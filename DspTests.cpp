@@ -187,6 +187,60 @@ int main()
     require(softClip(1.25, 1.0) == 1.0 && softClip(-10.0, 1.0) == -1.0, "Both clip polarities saturate");
     require(std::abs(softClip(1.0, 1.0) - 0.9375) < 1e-14, "The midpoint lies on the soft knee");
     require(hardClip(0.99, 1.0) == 0.99 && hardClip(-2.0, 1.0) == -1.0, "Hard clip has a sharp ceiling");
+    for (double limit : {0.02, 0.5, 1.0}) {
+        double last = 0;
+        for (int i = 0; i <= 2000; ++i) {
+            const double x = limit * (i / 1000.0);
+            const double y = cubicClip(x, limit);
+            require(y >= last && y <= limit && y == -cubicClip(-x, limit),
+                    "Cubic stays monotonic, bounded and symmetric");
+            last = y;
+        }
+        require(last == limit && cubicClip(1.5 * limit, limit) == limit, "Cubic reaches a flat ceiling");
+        require(std::abs(cubicClip(limit, limit) / limit - 23.0 / 27.0) < 1e-12, "Cubic at threshold");
+        require(std::abs(cubicClip(1e-7 * limit, limit) / (1e-7 * limit) - 1) < 1e-12, "Cubic small-signal gain");
+    }
+    for (double os : {0.0, 0.5, 1.0}) {
+        auto values = defaults;
+        values[shape] = 1.0 / 3.0;
+        values[oversampling] = os;
+        Engine cubic;
+        cubic.prepare(48000);
+        cubic.reset(values);
+        const double limit = gain(plain(threshold, values[threshold]));
+        for (int i = 0; i < 256; ++i) {
+            const double y = cubic.process(0, limit);
+            if (i > 128)
+                require(std::abs(y / limit - 23.0 / 27.0) < 1e-5, "Cubic at all oversampling settings");
+        }
+    }
+    for (int button = 0; button < 4; ++button)
+        require(clipButton(clipIndex(clipValue(button))) == button, "Clip buttons round trip");
+    for (double limit : {0.02, 0.5, 1.0}) {
+        double previous = 0;
+        for (int i = 0; i <= 2000; ++i) {
+            const double x = limit * i / 100.0;
+            const double y = tanhClip(x, limit);
+            require(y >= previous && y <= limit && y == -tanhClip(-x, limit), "Tanh symmetry and bounds");
+            previous = y;
+        }
+        require(std::abs(tanhClip(limit * 1e-7, limit) / (limit * 1e-7) - 1) < 1e-12, "Tanh small signal");
+    }
+    for (double os : {0.0, 0.5, 1.0}) {
+        auto values = defaults;
+        values[shape] = clipValue(0);
+        values[oversampling] = os;
+        Engine saturator;
+        saturator.prepare(48000);
+        saturator.reset(values);
+        const double limit = gain(plain(threshold, values[threshold]));
+        for (int i = 0; i < 256; ++i) {
+            const double y = saturator.process(0, limit);
+            require(saturator.process(1, 0) == 0, "Tanh channel isolation");
+            if (i > 128)
+                require(std::abs(y / limit - 0.761594155956) < 1e-5, "Tanh at all oversampling settings");
+        }
+    }
     require(bandType(defaults[aType]) == BandType::lowShelf && bandType(defaults[bType]) == BandType::highShelf,
             "The two shelves face opposite ends of the spectrum by default");
     auto enabled = defaults;
