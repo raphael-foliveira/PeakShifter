@@ -1,0 +1,37 @@
+name: Publish Windows v0.7.2
+on:
+  push:
+    branches: [publish-072]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: raphael-foliveira/PeakShifter
+    steps:
+      - name: Package and verify Windows release
+        run: |
+          set -euo pipefail
+          gh api repos/$GH_REPO/actions/artifacts/18054845407/zip > artifact.zip
+          echo 'a3a16165bd308e46af8966b068b67ebda8a104356164dcb8ae5c07cc4581eb22  artifact.zip' | sha256sum -c -
+          file=PeakShifter-0.7.2-Windows-x64.zip
+          unzip -p artifact.zip PeakShifter-Windows-x64.zip > "$file"
+          unzip -t "$file"
+          unzip -p "$file" PeakShifter.vst3/Contents/Resources/moduleinfo.json | grep -F '"Version": "0.7.2"'
+          unzip -Z1 "$file" | grep -Fx 'PeakShifter.vst3/Contents/x86_64-win/PeakShifter.vst3'
+          cat > notes.md <<'EOF'
+          PeakShifter releases are now **Windows x64 VST3 only**. Mac builds are paused. Earlier previews remain in the release history.
+
+          The sound and controls are unchanged from v0.7.1. The Knee dial adjusts the transition continuously. Right-click for presets, including Hard (0%) and the original Soft response (25%). Curve opens the transfer graph below the clip controls independently of Emphasis.
+
+          Close your DAW, extract the ZIP and copy the entire `PeakShifter.vst3` folder into `C:\Program Files\Common Files\VST3`. Reopen your DAW and rescan if needed.
+          EOF
+          gh release create v0.7.2 "$file" --target 51213d6fdd96289e41d571eab41489d4c7de2eba --title "PeakShifter v0.7.2" --notes-file notes.md --latest
+          gh release download v0.7.2 -D verify
+          cmp "$file" "verify/$file"
+          gh release view v0.7.2 --json assets --jq '.assets[].url'
+          test "$(gh release view v0.7.2 --json assets --jq '.assets[].name')" = "$file"
