@@ -1,0 +1,50 @@
+name: Publish PeakShifter v0.7.1
+on:
+  push:
+    branches: [publish-071]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: raphael-foliveira/PeakShifter
+    steps:
+      - name: Check archives and publish
+        run: |
+          set -euo pipefail
+          mkdir dist
+          gh api repos/$GH_REPO/actions/artifacts/18051893738/zip > artifact.zip
+          echo 'e3279067c2acbb2df3053db443efab7f77af6c8b5950a0563f7ced7597b669e8  artifact.zip' | sha256sum -c -
+          unzip -p artifact.zip PeakShifter-Windows-x64.zip > dist/PeakShifter-0.7.1-Windows-x64.zip
+          gh api repos/$GH_REPO/actions/artifacts/18053492131/zip > artifact.zip
+          echo '02a458e123c6c7b3665950ea8160b86931e8d0b150cb8f104c310f47b813ec5c  artifact.zip' | sha256sum -c -
+          unzip -p artifact.zip PeakShifter-AU-macOS-Universal-Preview.zip > dist/PeakShifter-0.7.1-AU-macOS-Universal-Preview.zip
+          gh api repos/$GH_REPO/actions/artifacts/18052338143/zip > artifact.zip
+          echo 'da1e21562c6e5770f1e13579e718442d9160f006bbba9c80fc223ac7beeba4f6  artifact.zip' | sha256sum -c -
+          unzip -p artifact.zip PeakShifter-macOS-Universal-Preview.zip > dist/PeakShifter-0.7.1-macOS-Universal-Preview.zip
+          for file in dist/*.zip; do unzip -t "$file"; done
+          unzip -p dist/*Windows*.zip PeakShifter.vst3/Contents/Resources/moduleinfo.json | grep -F '0.7.1'
+          unzip -Z1 dist/*AU*.zip | grep -Fx 'PeakShifter.component/Contents/MacOS/PeakShifter'
+          unzip -Z1 dist/*0-macOS*.zip | grep -Fx 'PeakShifter.vst3/Contents/MacOS/PeakShifter'
+          cat > notes.md <<'EOF'
+          **Knee** combines Soft and Hard into one adjustable clip mode (#1). Turn the new Knee dial for continuous adjustment or right-click for presets. **0%** gives hard clipping and **25%** recreates the original Soft response. On Windows, double-click the dial to reset it to 25%. Tanh and Cubic are unchanged.
+
+          **Curve** shows the transfer function with a live input marker (#2). It opens below the clipping controls, independently of Emphasis. Its visibility is saved per instance and defaults to off. The graph predicts the static clipper response. Live OUT includes the actual effects of EQ, filters and oversampling.
+
+          ![PeakShifter with both graphs open](https://raw.githubusercontent.com/raphael-foliveira/PeakShifter/v0.7.1/docs/peakshifter-meters.png)
+
+          ### Installation
+          - **Windows x64** — Copy the entire extracted `PeakShifter.vst3` folder to `C:\Program Files\Common Files\VST3`.
+          - **macOS VST3** — Copy `PeakShifter.vst3` to `/Library/Audio/Plug-Ins/VST3/`.
+          - **macOS AU for Logic Pro** — Copy `PeakShifter.component` to `/Library/Audio/Plug-Ins/Components/`. No separate VST3 is needed.
+
+          Close your DAW before installing and reopen it afterward. The macOS previews contain Intel and Apple silicon code, tested on Intel. They are ad hoc signed and lack Apple notarization, so macOS may block them. Logic Pro and native Apple silicon testing are pending.
+          EOF
+          gh release create v0.7.1 dist/*.zip --target 08a7b66d53fdb9e364a4ec305d74dc3b0b00b602 --title "PeakShifter v0.7.1" --notes-file notes.md --latest
+          gh release download v0.7.1 -D verify
+          for file in dist/*.zip; do cmp "$file" "verify/$(basename "$file")"; done
+          gh release view v0.7.1 --json assets --jq '.assets[] | [.name,.size,.url]'
