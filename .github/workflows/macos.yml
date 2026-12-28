@@ -1,11 +1,7 @@
 name: macOS VST3
 
 on:
-  push:
-    branches: [main, macos-preview]
   workflow_dispatch:
-  release:
-    types: [published]
 
 permissions:
   contents: read
@@ -41,20 +37,3 @@ jobs:
           name: PeakShifter-macOS-Universal
           path: dist/*.zip
           if-no-files-found: error
-
-  attach-to-release:
-    if: github.event_name == 'release'
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: PeakShifter-macOS-Universal
-          path: dist
-      - name: Attach build to the published release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$RELEASE_TAG" dist/*.zip --repo "$GITHUB_REPOSITORY"

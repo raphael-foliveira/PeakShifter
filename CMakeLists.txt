@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.25)
 if(NOT DEFINED CMAKE_MSVC_DEBUG_INFORMATION_FORMAT)
     set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT Embedded)
 endif()
-project(PeakShifter VERSION 0.7.1 LANGUAGES C CXX)
+project(PeakShifter VERSION 0.7.2 LANGUAGES C CXX)
 
 if(APPLE)
     enable_language(OBJCXX)

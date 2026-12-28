@@ -25,7 +25,4 @@ cmake -S . -B build -G Xcode -DVST3_SDK_PATH="$PWD/vst3sdk" -DCMAKE_OSX_ARCHITEC
 cmake --build build --config Release --target PeakShifter PeakShifterDspTests PeakShifterEditorMacTests --parallel 3
 ctest --test-dir build -C Release --output-on-failure
 
-The bundle is build/VST3/Release/PeakShifter.vst3. The macOS GitHub
-Actions workflow checks both binary slices and packages a preview ZIP.
-Preview bundles use ad hoc signing. Developer ID signing and Apple
-notarization are required for normal distribution through Gatekeeper.
+The bundle is build/VST3/Release/PeakShifter.vst3. The macOS VST3 and AU workflows run only when manually requested in GitHub Actions. They generate ad hoc signed test artifacts and do not attach them to releases.

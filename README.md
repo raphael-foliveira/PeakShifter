@@ -1,6 +1,6 @@
 # PeakShifter by DundasDSP
 
-PeakShifter is a clipper for kick transients and buses. [Download the Windows x64 VST3 or Universal macOS VST3 and AU previews](https://github.com/raphael-foliveira/PeakShifter/releases/latest). New instances open in compact mode with Emphasis off. Enable Emphasis to shape the signal before clipping and apply the inverse EQ afterward.
+PeakShifter is a clipper for kick transients and buses. [Download the Windows x64 VST3](https://github.com/raphael-foliveira/PeakShifter/releases/latest). New instances open in compact mode with Emphasis off. Enable Emphasis to shape the signal before clipping and apply the inverse EQ afterward.
 
 ![Compact view with Emphasis off](docs/peakshifter-compact.png)
 
@@ -27,4 +27,4 @@ The Windows VST3 is a folder bundle. Copy the entire `PeakShifter.vst3` folder i
 
 See [Building.txt](Building.txt) for the build and test commands and [Readme.txt](Readme.txt) for installation and setup.
 
-For Logic Pro, quit Logic and copy the unzipped `PeakShifter.component` into `/Library/Audio/Plug-Ins/Components/`. Reopen Logic and look under Audio Units → DundasDSP. The AU works independently of the VST3 installation. Both macOS previews use ad hoc signing and lack Apple notarization.
+Current releases are Windows-only. macOS VST3 and AU distribution is paused. Earlier Mac previews remain available in the release history.
