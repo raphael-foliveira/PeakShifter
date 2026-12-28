@@ -54,7 +54,13 @@ void drawTransfer(const Values& values, double inDb, double outDb)
     NSColor* grid = color(.21,.29,.28);
     NSColor* trace = off ? color(.97,.75,.49) : color(.61,.93,.83);
     panel(NSMakeRect(16, 248, 568, Plot::height - 4), color(.07,.12,.13));
-    caption(@"Transfer   /   Output (dBFS)", 27, 252, text);
+    if (plot.split()) {
+        caption(@"Transfer", 27, 252, text);
+        caption(@"+ Positive", 94, 252, trace, 11);
+        caption(@"− Negative", 159, 252, color(.97,.75,.49), 11);
+    } else {
+        caption(@"Transfer   /   Output (dBFS)", 27, 252, text);
+    }
     caption(off ? @"Bypassed" : @"Input (dBFS)  →", 465, 252, trace);
     NSString* reading = outDb > -60 ? [NSString stringWithFormat:@"Live OUT  %+.1f dBFS", outDb] : @"Live OUT   —";
     caption(reading, 252, 252, outDb > 0 ? color(.97,.75,.49) : text);
@@ -82,9 +88,22 @@ void drawTransfer(const Values& values, double inDb, double outDb)
     curve.lineWidth = 2;
     [NSGraphicsContext saveGraphicsState];
     NSRectClip(NSMakeRect(Plot::left, Plot::top, Plot::width, Plot::depth));
+    if (plot.split()) {
+        NSBezierPath* negative = [NSBezierPath bezierPath];
+        [negative moveToPoint:NSMakePoint(Plot::left, plot.pixelY(0, true))];
+        for (int i = 1; i <= Plot::width; ++i)
+            [negative lineToPoint:NSMakePoint(Plot::left + i, plot.pixelY(i, true))];
+        [color(.97,.75,.49) setStroke];
+        negative.lineWidth = 2;
+        [negative stroke];
+        [trace setStroke];
+    }
     [curve stroke];
     [NSGraphicsContext restoreGraphicsState];
-    const auto marker = plot.marker(inDb);
+    auto marker = plot.marker(inDb);
+    const auto negative = plot.marker(inDb, true);
+    const bool negativeOnly = plot.split() && !marker.visible && negative.visible;
+    if (negativeOnly) marker = negative;
     if (marker.visible) {
         const auto x = marker.px, y = marker.py;
         NSBezierPath* guide = [NSBezierPath bezierPath];
@@ -95,7 +114,11 @@ void drawTransfer(const Values& values, double inDb, double outDb)
         [guide stroke];
         [color(.14,.20,.20) setFill];
         [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x-6,y-6,12,12)] fill];
-        NSColor* dot = marker.outside ? color(1,.4,.34) : color(.97,.75,.49);
+        if (plot.split() && negative.visible && std::abs(marker.py - negative.py) > 8) {
+            [(negative.outside ? color(1,.4,.34) : color(.97,.75,.49)) setFill];
+            [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x-3,negative.py-3,6,6)] fill];
+        }
+        NSColor* dot = marker.outside ? color(1,.4,.34) : plot.split() && !negativeOnly ? trace : color(.97,.75,.49);
         [dot setFill];
         [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x-4,y-4,8,8)] fill];
     }
@@ -177,7 +200,10 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
     curveButton.toolTip = @"Show or hide the transfer curve";
     [self registerControl:curveButton forParameter:showCurve];
     [self addSegments:oversampling names:@[@"Off", @"2×", @"4×"] frame:NSMakeRect(397, 204, 174, 24)];
-    [self addSlider:hpFreq label:@"High-pass" x:114 y:263 length:170];
+    [self addBandKnob:bias label:@"Bias" center:51 tint:color(.61,.93,.83)];
+    _controls[@(bias)].frame = NSMakeRect(28, 247, 42, 42);
+    _readouts[@(bias)].frame = NSMakeRect(72, 268, 58, 18);
+    [self addSlider:hpFreq label:@"High-pass" x:222 y:263 length:150];
     [self addSlider:lpFreq label:@"Low-pass" x:388 y:263 length:170];
     [self addSegments:emphasisOn names:@[@"Off", @"On"] frame:NSMakeRect(111, 301, 105, 23)];
     [self addBand:0 x:42];
@@ -388,6 +414,7 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
     _controls[@(knee)].doubleValue = widthValue;
     _readouts[@(knee)].stringValue = clipButton(mode) != 2 ? @"—" : widthValue == 0 ? @"Hard"
         : [NSString stringWithFormat:@"%.1f%%", widthValue * 100];
+    _readouts[@(bias)].stringValue = [NSString stringWithFormat:@"%.1f%%", plain(bias, values[bias])];
     _readouts[@(inputGain)].stringValue = [NSString stringWithFormat:@"Input  %+.1f dB", plain(inputGain, values[inputGain])];
     _readouts[@(threshold)].stringValue = [NSString stringWithFormat:@"Threshold  %.1f dBFS", plain(threshold, values[threshold])];
     _readouts[@(output)].stringValue = [NSString stringWithFormat:@"Output  %+.1f dB", plain(output, values[output])];
@@ -449,7 +476,8 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
     if (NSMaxY(dirty) < 190) return;
     caption(@"OS", 364, 209, text);
     if (_curveHeight) drawTransfer(_values, _inMeter.level, _outMeter.level);
-    caption(@"Filters", 31, 263 + _curveHeight, text);
+    caption(@"Bias", 87, 249 + _curveHeight, text);
+    caption(@"Filters", 151, 263 + _curveHeight, text);
     caption(@"Emphasis", 23, 304 + _curveHeight, text, 14);
     if (_values[emphasisOn] < 0.5) return;
     panel(graph, color(.07, .12, .13));

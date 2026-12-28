@@ -9,7 +9,7 @@ namespace peakshifter {
 enum Parameter : unsigned {
     emphasis, threshold, frequency, output, bypass, oversampling, shape,
     eqMode, aType, aGain, aFreq, aQ, bType, bGain, bFreq, bQ,
-    hpOn, hpFreq, lpOn, lpFreq, emphasisOn, inputGain, knee, showCurve, parameterCount
+    hpOn, hpFreq, lpOn, lpFreq, emphasisOn, inputGain, knee, showCurve, bias, parameterCount
 };
 constexpr double pi = 3.14159265358979323846;
 constexpr double bandGainLimitDb = 24.0;
@@ -19,7 +19,7 @@ inline const std::array<double, parameterCount> defaults {
     6.0 / 18.0, 35.0 / 36.0, 0.5041489057958163, 0.5, 0.0, 1.0, 0.0,
     1.0, 1.0 / 3.0, 0.5, toLog(250, 20, 20000), toLog(std::sqrt(0.5), 0.25, 8),
     1.0, 0.5, toLog(3500, 20, 20000), toLog(std::sqrt(0.5), 0.25, 8),
-    0.0, 0.0, 0.0, 1.0, 0.0, 0.5, 0.25, 0.0
+    0.0, 0.0, 0.0, 1.0, 0.0, 0.5, 0.25, 0.0, 0.0
 };
 
 inline bool cutEnabled(unsigned id, double value)
@@ -47,7 +47,7 @@ inline unsigned latencyFor(Oversampling mode)
 inline double plain(unsigned id, double normalized)
 {
     switch (id) {
-        case knee:      return normalized * 100.0;
+        case bias: case knee: return normalized * 100.0;
         case emphasis:  return normalized * 18.0;
         case threshold: return normalized * 36.0 - 36.0;
         case frequency: return 1000.0 * std::pow(12.0, normalized);
@@ -65,7 +65,7 @@ inline double plain(unsigned id, double normalized)
 inline double normalized(unsigned id, double value)
 {
     switch (id) {
-        case knee:      return value / 100.0;
+        case bias: case knee: return value / 100.0;
         case emphasis:  return value / 18.0;
         case threshold: return (value + 36.0) / 36.0;
         case frequency: return std::log(std::max(1000.0, value) / 1000.0) / std::log(12.0);
@@ -256,11 +256,13 @@ struct Settings {
     std::array<Biquad, 2> pre, inverse, cuts;
     double limit = 1.0, trim = 1.0, dry = 0.0, kneeWidth = 0.25, cubic = 0.0, tanhWeight = 0.0;
     double highPass = 0.0, lowPass = 0.0;
+    double biasAmount = 0.0, dcRate = 0.0;
 };
 
 inline Settings transferSettings(const Values& values)
 {
     Settings settings;
+    settings.biasAmount = std::clamp(values[bias], 0.0, 1.0);
     settings.limit = gain(plain(threshold, values[threshold]));
     settings.drive = gain(plain(inputGain, values[inputGain]));
     settings.trim = gain(plain(output, values[output]));
@@ -273,18 +275,28 @@ inline Settings transferSettings(const Values& values)
     return settings;
 }
 
-inline double shapeSample(double pre, const Settings& settings)
+inline double shapeAtLimit(double pre, const Settings& settings, double limit)
 {
-    const double soft = kneeClip(pre, settings.limit, settings.kneeWidth);
+    const double soft = kneeClip(pre, limit, settings.kneeWidth);
     double clipped = soft;
     if (settings.cubic > 0.0)
-        clipped += settings.cubic * (cubicClip(pre, settings.limit) - soft);
+        clipped += settings.cubic * (cubicClip(pre, limit) - soft);
     if (settings.tanhWeight > 0.0)
-        clipped += settings.tanhWeight * (tanhClip(pre, settings.limit) - soft);
+        clipped += settings.tanhWeight * (tanhClip(pre, limit) - soft);
     return clipped;
 }
 
+// Reduce positive headroom by up to 2/3 without changing the slope at zero.
+// The negative half keeps the original ceiling. No offset is fed into silence.
+inline double shapeSample(double pre, const Settings& settings)
+{
+    const double limit = pre > 0 && settings.biasAmount > 0
+        ? settings.limit * (1.0 - (2.0 / 3.0) * settings.biasAmount) : settings.limit;
+    return shapeAtLimit(pre, settings, limit);
+}
+
 struct ClipFilter {
+    double biasDC = 0.0;
     std::array<FilterState, 2> preState, postState;
 
     double correction(double sample, const Settings& settings, double& peakReduction)
@@ -296,8 +308,15 @@ struct ClipFilter {
         // Measure only what the clipper removes, at its internal sample rate.
         if (delta != 0.0 && settings.dry < 1.0 && std::abs(pre) > 0.0)
             peakReduction = std::max(peakReduction, (1.0 - settings.dry) * std::abs(delta / pre));
-        // H^-1(clip(Hx)) = x + H^-1(clip(Hx) - Hx).
-        const double post = postState[1].process(delta, settings.inverse[1]);
+        // Track only the extra distortion caused by bias. This keeps the
+        // original bass response and lets the DC estimate decay on return to zero.
+        if (settings.biasAmount > 0.0 || biasDC != 0.0) {
+            const double extra = pre > 0.0 && settings.biasAmount > 0.0
+                ? clipped - shapeAtLimit(pre, settings, settings.limit) : 0.0;
+            biasDC += settings.dcRate * (extra - biasDC);
+            if (std::abs(biasDC) < 1e-25) biasDC = 0.0;
+        }
+        const double post = postState[1].process(delta - biasDC, settings.inverse[1]);
         return postState[0].process(post, settings.inverse[0]);
     }
 
@@ -420,6 +439,8 @@ public:
     void reset(const Values& values)
     {
         mode = modeFor(values[oversampling]);
+        const int ratio = mode == Oversampling::x4 ? 4 : mode == Oversampling::x2 ? 2 : 1;
+        dcRate = -std::expm1(-2.0 * pi * 5.0 / (rate * ratio));
         switch (mode) {
             case Oversampling::off: native = {}; break;
             case Oversampling::x2:  channels2 = {}; break;
@@ -434,6 +455,7 @@ public:
     Settings settingsFor(const Values& values) const
     {
         Settings settings = transferSettings(values);
+        settings.dcRate = dcRate;
         settings.pre = emphasisFilters(rate, mode, values).sections;
         updateInverse(settings);
         settings.cuts = cutFilters(rate, values);
@@ -453,6 +475,7 @@ public:
         approach(current.drive, target.drive);
         approach(current.trim, target.trim);
         approach(current.dry, target.dry);
+        approach(current.biasAmount, target.biasAmount);
         approach(current.kneeWidth, target.kneeWidth);
         approach(current.cubic, target.cubic);
         approach(current.tanhWeight, target.tanhWeight);
@@ -504,6 +527,7 @@ private:
         value.a1 += smoothing * difference.a1;
         value.a2 += smoothing * difference.a2;
     }
+    double dcRate = 0.0;
     double rate = 48000.0, smoothing = 0.0, peakReduction = 0.0;
     Settings current;
     Oversampling mode = Oversampling::x4;

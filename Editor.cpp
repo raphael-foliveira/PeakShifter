@@ -36,8 +36,8 @@ ClipLight clipLightFor(double reduction)
     if (reduction >= yellowReduction) return ClipLight::yellow;
     return reduction > 0.0 ? ClipLight::green : ClipLight::off;
 }
-constexpr std::array<unsigned, 19> order {
-    inputGain, threshold, output, bypass, shape, knee, showCurve, oversampling, hpFreq, lpFreq,
+constexpr std::array<unsigned, 20> order {
+    inputGain, threshold, output, bypass, shape, knee, showCurve, oversampling, bias, hpFreq, lpFreq,
     emphasisOn, aType, aFreq, aGain, aQ, bType, bFreq, bGain, bQ
 };
 constexpr std::array<const wchar_t*, 3> names { L"Input", L"Threshold", L"Output" };
@@ -51,7 +51,7 @@ constexpr float bandRow = responseTop + 235, controlHeight = 30;
 constexpr float eqCenterY = bandRow + 10;
 const RectF emphasisSwitch(113, responseTop + 9, 52, 25);
 struct CutKnob { Parameter id; float x; const wchar_t* name; };
-constexpr CutKnob cutKnobs[] {{hpFreq, 162, L"High-pass"}, {lpFreq, 438, L"Low-pass"}};
+constexpr CutKnob cutKnobs[] {{bias, 54, L"Bias"}, {hpFreq, 278, L"High-pass"}, {lpFreq, 438, L"Low-pass"}};
 
 bool stepped(unsigned id)
 {
@@ -878,7 +878,13 @@ private:
         using Plot = TransferGraph;
         const Plot plot(displayed);
         rounded(canvas, 16, 248, 568, Plot::height - 4, 9, Color(21, 33, 35), railEdge);
-        label(canvas, L"Transfer   /   Output (dBFS)", 27, 250, 220, 20, 12, paper, true);
+        if (plot.split()) {
+            label(canvas, L"Transfer", 27, 250, 68, 20, 12, paper, true);
+            label(canvas, L"+ Positive", 94, 250, 64, 20, 11, mint, true);
+            label(canvas, L"− Negative", 159, 250, 69, 20, 11, amber, true);
+        } else {
+            label(canvas, L"Transfer   /   Output (dBFS)", 27, 250, 220, 20, 12, paper, true);
+        }
         label(canvas, off ? L"Bypassed" : L"Input (dBFS)  →", 414, 250, 158, 20, 12, off ? amber : mint, true, true);
         wchar_t reading[32] = L"Live OUT   —";
         if (outMeter.level > -60) swprintf_s(reading, L"Live OUT  %+.1f dBFS", outMeter.level);
@@ -896,20 +902,29 @@ private:
         }
         canvas.DrawLine(&unity, Plot::left, Plot::bottom, Plot::right, Plot::top);
         std::array<PointF, Plot::width + 1> points;
-        for (int i = 0; i <= Plot::width; ++i)
-            points[i] = PointF(float(Plot::left + i), static_cast<float>(plot.pixelY(i)));
-        Pen trace(off ? amber : mint, 2.f);
         const auto saved = canvas.Save();
         canvas.SetClip(RectF(Plot::left, Plot::top, Plot::width, Plot::depth));
-        canvas.DrawLines(&trace, points.data(), static_cast<int>(points.size()));
+        for (int side = plot.split() ? 1 : 0; side >= 0; --side) {
+            for (int i = 0; i <= Plot::width; ++i)
+                points[i] = PointF(float(Plot::left + i), static_cast<float>(plot.pixelY(i, side != 0)));
+            Pen trace(off || side ? amber : mint, 2.f);
+            canvas.DrawLines(&trace, points.data(), static_cast<int>(points.size()));
+        }
         canvas.Restore(saved);
-        const auto marker = plot.marker(inMeter.level);
+        auto marker = plot.marker(inMeter.level);
+        const auto negative = plot.marker(inMeter.level, true);
+        const bool negativeOnly = plot.split() && !marker.visible && negative.visible;
+        if (negativeOnly) marker = negative;
         if (marker.visible) {
             const float x = static_cast<float>(marker.px), y = static_cast<float>(marker.py);
             Pen guide(amber, 1.f);
             guide.SetDashStyle(DashStyleDash);
             canvas.DrawLine(&guide, x, y, x, float(Plot::bottom));
-            SolidBrush dot(marker.outside ? Color(255, 101, 86) : amber), rim(ink);
+            if (plot.split() && negative.visible && std::abs(marker.py - negative.py) > 8) {
+                SolidBrush point(negative.outside ? Color(255, 101, 86) : amber);
+                canvas.FillEllipse(&point, x - 3, float(negative.py) - 3, 6.f, 6.f);
+            }
+            SolidBrush dot(marker.outside ? Color(255, 101, 86) : plot.split() && !negativeOnly ? mint : amber), rim(ink);
             canvas.FillEllipse(&rim, x - 6, y - 6, 12.f, 12.f);
             canvas.FillEllipse(&dot, x - 4, y - 4, 8.f, 8.f);
         }
@@ -918,18 +933,21 @@ private:
     void drawCuts(Graphics& canvas, bool hasFocus, bool off)
     {
         const float cutCenterY = cutTop + 29;
-        finish(canvas, RectF(16, cutTop, 568, 58), 9, Color(46, 60, 59), Color(36, 49, 49), railEdge);
-        label(canvas, L"Filters", 27, cutTop, 90, 58, 13, paper, true);
+        finish(canvas, RectF(16, cutTop, 134, 58), 9, Color(46, 60, 59), Color(36, 49, 49), railEdge);
+        finish(canvas, RectF(156, cutTop, 428, 58), 9, Color(46, 60, 59), Color(36, 49, 49), railEdge);
+        label(canvas, L"Filters", 174, cutTop, 90, 58, 13, paper, true);
         for (const auto& cut : cutKnobs) {
             const double n = displayed[cut.id];
-            const bool active = cutEnabled(cut.id, n);
+            const bool active = cut.id == bias || cutEnabled(cut.id, n);
             const auto savedKnob = canvas.Save();
             canvas.TranslateTransform(cut.x, cutCenterY);
             canvas.ScaleTransform(0.42f, 0.42f);
             knob(canvas, 0, 0, static_cast<float>(n), hasFocus && focused == cut.id, off || !active, mint);
             canvas.Restore(savedKnob);
             wchar_t value[24] = L"Off";
-            if (active) {
+            if (cut.id == bias) {
+                swprintf_s(value, L"%.1f%%", plain(bias, n));
+            } else if (active) {
                 const double hz = plain(cut.id, n);
                 if (hz >= 1000.0) swprintf_s(value, L"%.2f kHz", hz / 1000.0);
                 else swprintf_s(value, L"%.0f Hz", hz);

@@ -1,4 +1,4 @@
-PeakShifter 0.7.2 by DundasDSP
+PeakShifter 0.8.0 by DundasDSP
 Windows x64 VST3 audio effect
 
 INSTALL
@@ -40,12 +40,16 @@ Clip mode       Tanh rounds peaks most gradually. Cubic reaches a flat
                 Turn the Knee dial or right-click it for presets.
                 Tanh and Cubic ignore knee width.
                 Set both band gains to 0 dB for conventional broadband clipping.
+Bias            0-100% in all clip modes. Raise it to saturate positive
+                peaks earlier and add even harmonics. At 0% both sides
+                are identical. DC filtering affects only added distortion.
 Curve           Toggle the transfer graph. The display setting is saved
                 per instance and starts off. Horizontal input and vertical output levels in dBFS.
                 The dashed line marks unity. The plot includes Input,
                 clipping and Output. It excludes EQ and resampling.
-                Both axes span -39 to +3 dBFS. The dot follows the
-                input peak on the curve and turns red above range.
+                Both axes span -39 to +3 dBFS. With Bias, mint shows the
+                positive half and amber shows the negative half. Dots
+                predict the response at the same input peak magnitude.
                 OUT shows the measured level, which can exceed 0 dBFS.
 Oversampling    Off (0 samples), 2x (20 samples), or 4x (40 samples).
                 Use Off for tracking and switch modes with playback

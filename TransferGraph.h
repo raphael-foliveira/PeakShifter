@@ -19,26 +19,28 @@ struct TransferGraph {
 
     explicit TransferGraph(const Values& values) : settings(transferSettings(values)) {}
 
-    double outputDb(double inputDb) const
+    bool split() const { return settings.biasAmount > 0 && settings.dry < 0.5; }
+
+    double outputDb(double inputDb, bool negative = false) const
     {
         if (settings.dry > 0.5) return inputDb;
         const double sample = gain(inputDb) * settings.drive;
-        return 20 * std::log10(shapeSample(sample, settings) * settings.trim);
+        return 20 * std::log10(std::abs(shapeSample(negative ? -sample : sample, settings)) * settings.trim);
     }
 
-    double pixelY(int column) const
+    double pixelY(int column, bool negative = false) const
     {
         const double db = minimum + column * double(maximum - minimum) / width;
-        return y(outputDb(db)); // Clip the path at the viewport, never flatten it.
+        return y(outputDb(db, negative)); // Clip the path at the viewport, never flatten it.
     }
 
     struct Marker { double px, py; bool visible, outside; };
 
-    Marker marker(double meteredDb) const
+    Marker marker(double meteredDb, bool negative = false) const
     {
         // IN is measured after gain. The graph starts before gain.
         const double inputDb = meteredDb - (settings.dry > 0.5 ? 0.0 : 20 * std::log10(settings.drive));
-        const double result = outputDb(inputDb);
+        const double result = outputDb(inputDb, negative);
         const bool visible = meteredDb > -60 && inputDb >= minimum && result >= minimum;
         return {x(std::min(inputDb, double(maximum))), y(std::min(result, double(maximum))),
                 visible, inputDb > maximum || result > maximum};
