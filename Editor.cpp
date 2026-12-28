@@ -35,15 +35,15 @@ ClipLight clipLightFor(double reduction)
     if (reduction >= yellowReduction) return ClipLight::yellow;
     return reduction > 0.0 ? ClipLight::green : ClipLight::off;
 }
-constexpr std::array<unsigned, 17> order {
-    inputGain, threshold, output, bypass, shape, oversampling, hpFreq, lpFreq,
+constexpr std::array<unsigned, 18> order {
+    inputGain, threshold, output, bypass, shape, knee, oversampling, hpFreq, lpFreq,
     emphasisOn, aType, aFreq, aGain, aQ, bType, bFreq, bGain, bQ
 };
 constexpr std::array<const wchar_t*, 3> names { L"Input", L"Threshold", L"Output" };
 constexpr std::array<float, 3> knobCenters {116.f, 300.f, 484.f};
 constexpr std::array<const wchar_t*, 4> typeNames {L"Off", L"Low shelf", L"Bell", L"High shelf"};
 constexpr float modeRow = 211, cutTop = 248, responseTop = cutTop + 62;
-constexpr float clipX = 72, clipCell = 51, osX = 397, osCell = 58;
+constexpr float clipX = 27, clipCell = 53, osX = 397, osCell = 58;
 constexpr float powerX = 564, powerY = 36;
 constexpr float plotLeft = 55, plotTop = responseTop + 48, plotWidth = 509, plotHeight = 151;
 constexpr float bandRow = responseTop + 235, controlHeight = 30;
@@ -324,7 +324,7 @@ private:
                         if (id == oversampling)
                             edit(id, std::clamp(static_cast<int>((x - osX) / osCell), 0, 2) / 2.0);
                         else
-                            edit(id, clipValue(std::clamp(static_cast<int>((x - clipX) / clipCell), 0, 3)));
+                            edit(id, clipValue(std::clamp(static_cast<int>((x - clipX) / clipCell), 0, 2)));
                     }
                 } else if (message == WM_LBUTTONDBLCLK) {
                     edit(id, defaults[id]);
@@ -364,7 +364,7 @@ private:
                 const int id = hit(point.x, point.y);
                 if (id >= 0 && !stepped(id)) {
                     const double increment = GET_KEYSTATE_WPARAM(w) & MK_SHIFT ? 0.003 : 0.02;
-                    edit(id, controller->getParamNormalized(id) + increment * GET_WHEEL_DELTA_WPARAM(w) / WHEEL_DELTA);
+                    edit(id, controlValue(id) + increment * GET_WHEEL_DELTA_WPARAM(w) / WHEEL_DELTA);
                     return 0;
                 }
                 break;
@@ -383,7 +383,7 @@ private:
                 }
                 if (focused >= 0 && stepped(focused) && (w == VK_SPACE || w == VK_RETURN)) {
                     if (focused == shape) {
-                        edit(shape, clipValue((clipButton(clipIndex(controller->getParamNormalized(shape))) + 1) % 4));
+                        edit(shape, clipValue((clipButton(clipIndex(controller->getParamNormalized(shape))) + 1) % 3));
                         return 0;
                     }
                     const int steps = choiceSteps(focused);
@@ -397,11 +397,11 @@ private:
                         const double direction = w == VK_UP || w == VK_RIGHT ? 1.0 : -1.0;
                         if (focused == shape) {
                             const int button = clipButton(clipIndex(controller->getParamNormalized(shape)));
-                            edit(shape, clipValue(std::clamp(button + static_cast<int>(direction), 0, 3)));
+                            edit(shape, clipValue(std::clamp(button + static_cast<int>(direction), 0, 2)));
                             return 0;
                         }
                         const double step = stepped(focused) ? 1.0 / choiceSteps(focused) : 0.01;
-                        edit(focused, controller->getParamNormalized(focused) + direction * step);
+                        edit(focused, controlValue(focused) + direction * step);
                         return 0;
                     }
                     if (w == VK_HOME) {
@@ -462,8 +462,9 @@ private:
                 return enabled(box.id) ? static_cast<int>(box.id) : -1;
         }
         if (py >= modeRow && py <= modeRow + 31) {
-            if (px >= clipX && px <= clipX + 4 * clipCell)
+            if (px >= clipX && px <= clipX + 3 * clipCell)
                 return shape;
+            if (px >= 193 && px <= 278 && enabled(knee)) return knee;
             if (px >= osX && px <= osX + 3 * osCell)
                 return oversampling;
         }
@@ -477,6 +478,7 @@ private:
 
     bool enabled(unsigned id) const
     {
+        if (id == knee) return clipButton(clipIndex(controller->getParamNormalized(shape))) == 2;
         if (id >= aType && id <= bQ) {
             if (controller->getParamNormalized(emphasisOn) < 0.5)
                 return false;
@@ -488,7 +490,7 @@ private:
         return true;
     }
 
-    static int choiceSteps(unsigned id) { return id == oversampling ? 2 : id == shape || id == aType || id == bType ? 3 : 1; }
+    static int choiceSteps(unsigned id) { return id == oversampling ? 2 : id == shape ? 2 : id == aType || id == bType ? 3 : 1; }
 
     void focusNext(bool reverse)
     {
@@ -559,8 +561,16 @@ private:
         return x * static_cast<double>(width) / std::max(1L, bounds.right);
     }
 
+    double controlValue(int id) const
+    {
+        if (id == knee && clipIndex(controller->getParamNormalized(shape)) == 3) return 0.0;
+        return controller->getParamNormalized(id);
+    }
+
     void setValue(int id, double n)
     {
+        if (id == knee && clipIndex(controller->getParamNormalized(shape)) == 3)
+            edit(shape, clipValue(2));
         n = std::clamp(n, 0.0, 1.0);
         controller->setParamNormalized(id, n);
         controller->performEdit(id, n);
@@ -579,7 +589,7 @@ private:
     {
         dragging = id;
         lastY = y;
-        dragValue = controller->getParamNormalized(id);
+        dragValue = controlValue(id);
         controller->beginEdit(id);
         SetCapture(hwnd);
     }
@@ -916,10 +926,20 @@ private:
             label(canvas, value, x + 17, 109, 96, 24, 14, inactive ? paper : mint, true, true, L"Consolas");
             label(canvas, names[i], x, 136, 130, 22, 13, ink, true, true);
         }
-        const wchar_t* const shapes[] { L"Tanh", L"Cubic", L"Soft", L"Hard" };
+        const wchar_t* const shapes[] { L"Tanh", L"Cubic", L"Knee" };
         const wchar_t* const modes[] { L"Off", L"2×", L"4×" };
-        label(canvas, L"Clip", 27, modeRow, 59, 31, 13, paper);
-        segmented(canvas, shape, shapes, 4, clipX, clipCell, hasFocus, off);
+        segmented(canvas, shape, shapes, 3, clipX, clipCell, hasFocus, off);
+        const bool activeKnee = enabled(knee);
+        const double widthValue = controlValue(knee);
+        wchar_t kneeText[24];
+        swprintf_s(kneeText, L"%.1f%%", widthValue * 100);
+        rounded(canvas, 193, modeRow, 85, 31, 6, ink, hasFocus && focused == knee ? mint : railEdge);
+        if (activeKnee && widthValue > 0) {
+            SolidBrush fill(off ? muted : mint);
+            canvas.FillRectangle(&fill, 199.f, modeRow + 25.f, static_cast<float>(73 * widthValue), 2.f);
+        }
+        label(canvas, !activeKnee ? L"—" : widthValue == 0 ? L"0% Hard" : kneeText,
+              193, modeRow, 85, 30, 13, activeKnee && !off ? mint : muted, true, true);
         label(canvas, L"Oversampling", 290, modeRow, 102, 31, 13, paper);
         segmented(canvas, oversampling, modes, 3, osX, osCell, hasFocus, off);
         SolidBrush button(off ? Color(71, 65, 54) : ink);

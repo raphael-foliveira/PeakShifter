@@ -9,7 +9,7 @@ namespace peakshifter {
 enum Parameter : unsigned {
     emphasis, threshold, frequency, output, bypass, oversampling, shape,
     eqMode, aType, aGain, aFreq, aQ, bType, bGain, bFreq, bQ,
-    hpOn, hpFreq, lpOn, lpFreq, emphasisOn, inputGain, parameterCount
+    hpOn, hpFreq, lpOn, lpFreq, emphasisOn, inputGain, knee, parameterCount
 };
 constexpr double pi = 3.14159265358979323846;
 constexpr double bandGainLimitDb = 24.0;
@@ -19,7 +19,7 @@ inline const std::array<double, parameterCount> defaults {
     6.0 / 18.0, 35.0 / 36.0, 0.5041489057958163, 0.5, 0.0, 1.0, 0.0,
     1.0, 1.0 / 3.0, 0.5, toLog(250, 20, 20000), toLog(std::sqrt(0.5), 0.25, 8),
     1.0, 0.5, toLog(3500, 20, 20000), toLog(std::sqrt(0.5), 0.25, 8),
-    0.0, 0.0, 0.0, 1.0, 0.0, 0.5
+    0.0, 0.0, 0.0, 1.0, 0.0, 0.5, 0.25
 };
 
 inline bool cutEnabled(unsigned id, double value)
@@ -47,6 +47,7 @@ inline unsigned latencyFor(Oversampling mode)
 inline double plain(unsigned id, double normalized)
 {
     switch (id) {
+        case knee:      return normalized * 100.0;
         case emphasis:  return normalized * 18.0;
         case threshold: return normalized * 36.0 - 36.0;
         case frequency: return 1000.0 * std::pow(12.0, normalized);
@@ -64,6 +65,7 @@ inline double plain(unsigned id, double normalized)
 inline double normalized(unsigned id, double value)
 {
     switch (id) {
+        case knee:      return value / 100.0;
         case emphasis:  return value / 18.0;
         case threshold: return (value + 36.0) / 36.0;
         case frequency: return std::log(std::max(1000.0, value) / 1000.0) / std::log(12.0);
@@ -211,25 +213,28 @@ struct FilterState {
     }
 };
 
-inline double softClip(double sample, double limit)
-{
-    const double magnitude = std::abs(sample);
-    const double kneeStart = 0.75 * limit;
-    if (magnitude <= kneeStart)
-        return sample;
-    const double excess = std::min(magnitude - kneeStart, 0.5 * limit);
-    return std::copysign(kneeStart + excess * (1.0 - excess / limit), sample);
-}
-
 inline double hardClip(double sample, double limit)
 {
     return std::clamp(sample, -limit, limit);
 }
 
+// Width is the half-span of the quadratic transition as a fraction of the limit.
+inline double kneeClip(double sample, double limit, double width)
+{
+    if (width <= 0.0) return hardClip(sample, limit);
+    const double magnitude = std::abs(sample);
+    const double radius = width * limit;
+    const double start = limit - radius;
+    if (magnitude <= start) return sample;
+    if (magnitude >= limit + radius) return std::copysign(limit, sample);
+    const double excess = magnitude - start;
+    return std::copysign(start + excess * (1.0 - excess / (4.0 * radius)), sample);
+}
+
 // Host order preserves the released Soft and Hard automation endpoints.
 // Editor order runs from the most gradual curve to the sharpest.
 inline int clipIndex(double value) { return static_cast<int>(std::lround(3 * std::clamp(value, 0.0, 1.0))); }
-inline int clipButton(int index) { return index == 3 ? 3 : 2 - index; }
+inline int clipButton(int index) { return index == 3 ? 2 : 2 - index; }
 inline double clipValue(int button) { return clipButton(button) / 3.0; }
 
 inline double tanhClip(double sample, double limit)
@@ -249,7 +254,7 @@ inline double cubicClip(double sample, double limit)
 struct Settings {
     double drive = 1.0;
     std::array<Biquad, 2> pre, inverse, cuts;
-    double limit = 1.0, trim = 1.0, dry = 0.0, hard = 0.0, cubic = 0.0, tanhWeight = 0.0;
+    double limit = 1.0, trim = 1.0, dry = 0.0, kneeWidth = 0.25, cubic = 0.0, tanhWeight = 0.0;
     double highPass = 0.0, lowPass = 0.0;
 };
 
@@ -260,8 +265,8 @@ struct ClipFilter {
     {
         const double first = preState[0].process(sample, settings.pre[0]);
         const double pre = preState[1].process(first, settings.pre[1]);
-        const double soft = softClip(pre, settings.limit);
-        double clipped = soft + settings.hard * (hardClip(pre, settings.limit) - soft);
+        const double soft = kneeClip(pre, settings.limit, settings.kneeWidth);
+        double clipped = soft;
         if (settings.cubic > 0.0)
             clipped += settings.cubic * (cubicClip(pre, settings.limit) - soft);
         if (settings.tanhWeight > 0.0)
@@ -415,11 +420,10 @@ public:
         settings.drive = gain(plain(inputGain, values[inputGain]));
         settings.trim = gain(plain(output, values[output]));
         settings.dry = plain(bypass, values[bypass]);
-        // Keep the original Soft and Hard endpoints. Crossfade their weights
-        // independently so a direct switch never passes through Cubic.
+        // Legacy Hard automation selects the same curve with zero width.
         const auto clipMode = clipIndex(values[shape]);
         settings.tanhWeight = clipMode == 2 ? 1.0 : 0.0;
-        settings.hard = clipMode == 3 ? 1.0 : 0.0;
+        settings.kneeWidth = clipMode == 3 ? 0.0 : values[knee];
         settings.cubic = clipMode == 1 ? 1.0 : 0.0;
         settings.highPass = cutEnabled(hpFreq, values[hpFreq]);
         settings.lowPass = cutEnabled(lpFreq, values[lpFreq]);
@@ -437,7 +441,7 @@ public:
         approach(current.drive, target.drive);
         approach(current.trim, target.trim);
         approach(current.dry, target.dry);
-        approach(current.hard, target.hard);
+        approach(current.kneeWidth, target.kneeWidth);
         approach(current.cubic, target.cubic);
         approach(current.tanhWeight, target.tanhWeight);
         approach(current.highPass, target.highPass);
