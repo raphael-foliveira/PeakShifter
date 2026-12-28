@@ -2,7 +2,7 @@ name: macOS VST3
 
 on:
   push:
-    branches: [main, macos-preview]
+    branches: [test-070]
   workflow_dispatch:
   release:
     types: [published]

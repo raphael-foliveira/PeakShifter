@@ -16,7 +16,7 @@ using namespace Gdiplus;
 namespace peakshifter {
 namespace {
 
-constexpr int width = 600, height = 618 + TransferGraph::height, compactHeight = 366 + TransferGraph::height;
+constexpr int width = 600, height = 618, compactHeight = 366;
 constexpr wchar_t windowClass[] = L"PeakShifterEditor_2C771D4E";
 const ViewRect initialRect(0, 0, width, height);
 const Color chassis(32, 42, 42), rail(35, 47, 48), railEdge(74, 88, 87);
@@ -36,14 +36,14 @@ ClipLight clipLightFor(double reduction)
     if (reduction >= yellowReduction) return ClipLight::yellow;
     return reduction > 0.0 ? ClipLight::green : ClipLight::off;
 }
-constexpr std::array<unsigned, 18> order {
-    inputGain, threshold, output, bypass, shape, knee, oversampling, hpFreq, lpFreq,
+constexpr std::array<unsigned, 19> order {
+    inputGain, threshold, output, bypass, shape, knee, showCurve, oversampling, hpFreq, lpFreq,
     emphasisOn, aType, aFreq, aGain, aQ, bType, bFreq, bGain, bQ
 };
 constexpr std::array<const wchar_t*, 3> names { L"Input", L"Threshold", L"Output" };
 constexpr std::array<float, 3> knobCenters {116.f, 300.f, 484.f};
 constexpr std::array<const wchar_t*, 4> typeNames {L"Off", L"Low shelf", L"Bell", L"High shelf"};
-constexpr float modeRow = 211, cutTop = 248 + TransferGraph::height, responseTop = cutTop + 62;
+constexpr float modeRow = 211, cutTop = 248, responseTop = cutTop + 62;
 constexpr float clipX = 27, clipCell = 53, osX = 397, osCell = 58;
 constexpr float powerX = 564, powerY = 36;
 constexpr float plotLeft = 55, plotTop = responseTop + 48, plotWidth = 509, plotHeight = 151;
@@ -56,7 +56,7 @@ constexpr CutKnob cutKnobs[] {{hpFreq, 162, L"High-pass"}, {lpFreq, 438, L"Low-p
 bool stepped(unsigned id)
 {
     return id == shape || id == oversampling || id == bypass ||
-           id == aType || id == bType || id == emphasisOn;
+           id == aType || id == bType || id == emphasisOn || id == showCurve;
 }
 
 struct ControlBox { Parameter id; float x, y, width; };
@@ -184,6 +184,7 @@ public:
     explicit Editor(Controller* owner) : CPluginView(&initialRect), controller(owner)
     {
         compact = owner->getParamNormalized(emphasisOn) < 0.5;
+        curveVisible = owner->getParamNormalized(showCurve) >= 0.5;
         rect.bottom = logicalHeight();
     }
     ~Editor() override { close(); }
@@ -285,7 +286,7 @@ private:
             case WM_LBUTTONDOWN:
             case WM_LBUTTONDBLCLK: {
                 const int mouseX = GET_X_LPARAM(l), mouseY = GET_Y_LPARAM(l);
-                const int graphBand = hitBand(logicalX(mouseX), mouseY / verticalScale());
+                const int graphBand = hitBand(logicalX(mouseX), mouseY / verticalScale() - curveHeight());
                 if (graphBand >= 0) {
                     SetFocus(hwnd);
                     const auto band = bands[graphBand];
@@ -313,9 +314,11 @@ private:
                     return 0;
                 SetFocus(hwnd);
                 focused = id;
-                if (id == bypass || id == emphasisOn) {
+                if (id == bypass || id == emphasisOn || id == showCurve) {
                     if (message == WM_LBUTTONDOWN)
                         edit(id, 1.0 - controller->getParamNormalized(id));
+                } else if (id == knee && logicalX(mouseX) >= 250) {
+                    if (message == WM_LBUTTONDOWN) chooseKnee(hwnd);
                 } else if (id == aType || id == bType) {
                     if (message == WM_LBUTTONDOWN)
                         chooseBandType(hwnd, id);
@@ -382,6 +385,10 @@ private:
                     invalidate();
                     return 0;
                 }
+                if (focused == knee && enabled(knee) && (w == VK_SPACE || w == VK_RETURN)) {
+                    chooseKnee(hwnd);
+                    return 0;
+                }
                 if (focused >= 0 && stepped(focused) && (w == VK_SPACE || w == VK_RETURN)) {
                     if (focused == shape) {
                         edit(shape, clipValue((clipButton(clipIndex(controller->getParamNormalized(shape))) + 1) % 3));
@@ -419,12 +426,15 @@ private:
         return DefWindowProcW(hwnd, message, w, l);
     }
 
-    int logicalHeight() const { return compact ? compactHeight : height; }
+    int curveHeight() const { return curveVisible ? TransferGraph::height : 0; }
+    int logicalHeight() const { return (compact ? compactHeight : height) + curveHeight(); }
 
     void syncLayout()
     {
         const bool collapse = controller->getParamNormalized(emphasisOn) < 0.5;
-        if (compact == collapse) return;
+        const bool show = controller->getParamNormalized(showCurve) >= 0.5;
+        if (compact == collapse && curveVisible == show) return;
+        curveVisible = show;
         if (draggedBand >= 0 || (dragging >= aType && dragging <= bQ)) {
             endDrag();
             if (GetCapture() == window) ReleaseCapture();
@@ -448,7 +458,11 @@ private:
     int hit(int x, int y) const
     {
         const double px = logicalX(x);
-        const double py = y / verticalScale();
+        double py = y / verticalScale();
+        if (py >= cutTop) {
+            if (py < cutTop + curveHeight()) return -1;
+            py -= curveHeight();
+        }
         if (std::hypot(px - powerX, py - powerY) <= 16)
             return bypass;
         if (emphasisSwitch.Contains(static_cast<float>(px), static_cast<float>(py)))
@@ -465,7 +479,8 @@ private:
         if (py >= modeRow && py <= modeRow + 31) {
             if (px >= clipX && px <= clipX + 3 * clipCell)
                 return shape;
-            if (px >= 193 && px <= 278 && enabled(knee)) return knee;
+            if (px >= 193 && px <= 272 && enabled(knee)) return knee;
+            if (px >= 282 && px <= 348) return showCurve;
             if (px >= osX && px <= osX + 3 * osCell)
                 return oversampling;
         }
@@ -506,6 +521,26 @@ private:
             focused = nav[reverse ? count - 1 : 0];
         else
             focused = nav[(static_cast<unsigned>(it - nav.begin()) + (reverse ? count - 1 : 1)) % count];
+    }
+
+    void chooseKnee(HWND hwnd)
+    {
+        HMENU menu = CreatePopupMenu();
+        if (!menu) return;
+        const double value = controlValue(knee);
+        for (int percent : {0, 10, 25, 50, 75, 100}) {
+            wchar_t name[32];
+            swprintf_s(name, L"%d%%%s", percent, percent == 0 ? L"  Hard" : percent == 25 ? L"  Soft" : L"");
+            AppendMenuW(menu, MF_STRING | (std::abs(value * 100 - percent) < 0.05 ? MF_CHECKED : 0),
+                        percent + 1, name);
+        }
+        RECT area {};
+        GetClientRect(hwnd, &area);
+        POINT anchor {193 * area.right / width, static_cast<LONG>((modeRow + 32) * verticalScale())};
+        ClientToScreen(hwnd, &anchor);
+        const auto result = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY, anchor.x, anchor.y, 0, hwnd, nullptr);
+        DestroyMenu(menu);
+        if (result && enabled(knee)) edit(knee, (result - 1) / 100.0);
     }
 
     void chooseBandType(HWND hwnd, unsigned id)
@@ -575,7 +610,7 @@ private:
         n = std::clamp(n, 0.0, 1.0);
         controller->setParamNormalized(id, n);
         controller->performEdit(id, n);
-        if (id == emphasisOn) syncLayout();
+        if (id == emphasisOn || id == showCurve) syncLayout();
         invalidate();
     }
 
@@ -650,7 +685,7 @@ private:
             RECT strip {};
             GetClientRect(window, &strip);
             strip.top = static_cast<LONG>(159 * verticalScale());
-            strip.bottom = static_cast<LONG>((TransferGraph::bottom + 8) * verticalScale());
+            strip.bottom = static_cast<LONG>((curveVisible ? TransferGraph::bottom + 8 : 196) * verticalScale());
             InvalidateRect(window, &strip, FALSE);
         }
     }
@@ -715,7 +750,7 @@ private:
         const bool highPass = cutEnabled(hpFreq, displayed[hpFreq]);
         const bool lowPass = cutEnabled(lpFreq, displayed[lpFreq]);
         const bool showCuts = highPass || lowPass;
-        finish(canvas, RectF(areaX, responseTop, areaWidth, logicalHeight() - responseTop - 13), 9, Color(41, 56, 56), Color(29, 43, 45), railEdge);
+        finish(canvas, RectF(areaX, responseTop, areaWidth, logicalHeight() - curveHeight() - responseTop - 13), 9, Color(41, 56, 56), Color(29, 43, 45), railEdge);
         label(canvas, L"Emphasis", 27, responseTop + 6, 86, 31, 15, paper, true);
         const bool switchLit = emphasisActive && !off;
         rounded(canvas, emphasisSwitch.X, emphasisSwitch.Y, emphasisSwitch.Width, emphasisSwitch.Height,
@@ -818,14 +853,19 @@ private:
         const double widthValue = controlValue(knee);
         wchar_t kneeText[24];
         swprintf_s(kneeText, L"%.1f%%", widthValue * 100);
-        rounded(canvas, 193, modeRow, 85, 31, 6, ink, hasFocus && focused == knee ? mint : railEdge);
-        if (activeKnee && widthValue > 0) {
-            SolidBrush fill(off ? muted : mint);
-            canvas.FillRectangle(&fill, 199.f, modeRow + 25.f, static_cast<float>(73 * widthValue), 2.f);
-        }
-        label(canvas, !activeKnee ? L"—" : widthValue == 0 ? L"0% Hard" : kneeText,
-              193, modeRow, 85, 30, 13, activeKnee && !off ? mint : muted, true, true);
-        label(canvas, L"Oversampling", 290, modeRow, 102, 31, 13, paper);
+        finish(canvas, RectF(193, modeRow, 79, 31), 8, Color(45, 61, 60), ink,
+               hasFocus && focused == knee ? mint : railEdge);
+        const auto tint = activeKnee && !off ? mint : muted;
+        label(canvas, !activeKnee ? L"—" : widthValue == 0 ? L"Hard" : kneeText,
+              193, modeRow, 58, 30, 12, tint, true, true);
+        Pen arrow(tint, 1.5f);
+        canvas.DrawLine(&arrow, 255.f, modeRow + 14, 259.f, modeRow + 18);
+        canvas.DrawLine(&arrow, 259.f, modeRow + 18, 263.f, modeRow + 14);
+        finish(canvas, RectF(282, modeRow, 66, 31), 8,
+               curveVisible ? Color(128, 214, 194) : Color(45, 61, 60),
+               curveVisible ? Color(95, 183, 166) : ink, hasFocus && focused == showCurve ? mint : railEdge);
+        label(canvas, L"Curve", 282, modeRow, 66, 31, 13, curveVisible ? ink : paper, true, true);
+        label(canvas, L"OS", 350, modeRow, 47, 31, 13, paper, true, true);
         segmented(canvas, oversampling, modes, 3, osX, osCell, hasFocus, off);
     }
 
@@ -836,8 +876,8 @@ private:
         rounded(canvas, 16, 248, 568, Plot::height - 4, 9, Color(21, 33, 35), railEdge);
         label(canvas, L"Transfer   /   Output (dBFS)", 27, 250, 220, 20, 12, paper, true);
         label(canvas, off ? L"Bypassed" : L"Input (dBFS)  →", 414, 250, 158, 20, 12, off ? amber : mint, true, true);
-        wchar_t reading[32] = L"OUT   —";
-        if (outMeter.level > -60) swprintf_s(reading, L"OUT  %+.1f dBFS", outMeter.level);
+        wchar_t reading[32] = L"Live OUT   —";
+        if (outMeter.level > -60) swprintf_s(reading, L"Live OUT  %+.1f dBFS", outMeter.level);
         label(canvas, reading, 220, 250, 160, 20, 12, outMeter.level > 0 ? amber : muted, true, true);
         Pen grid(Color(48, 67, 69)), unity(Color(119, 141, 137));
         unity.SetDashStyle(DashStyleDash);
@@ -938,7 +978,7 @@ private:
         RECT dirty {};
         const auto scale = static_cast<float>(verticalScale());
         const bool metersOnly = GetClipBox(dc, &dirty) == SIMPLEREGION &&
-            dirty.top >= 158 * scale && dirty.bottom <= (TransferGraph::bottom + 8) * scale && dirty.bottom > dirty.top;
+            dirty.top >= 158 * scale && dirty.bottom <= (curveVisible ? TransferGraph::bottom + 8 : 196) * scale && dirty.bottom > dirty.top;
         const int top = metersOnly ? dirty.top : 0;
         const int rows = metersOnly ? dirty.bottom - dirty.top : area.bottom;
         Bitmap buffer(area.right, rows, PixelFormat32bppPARGB);
@@ -956,8 +996,10 @@ private:
         drawMeter(canvas, 331, L"OUT", outMeter);
         drawClipLight(canvas, controller->getParamNormalized(bypass) >= 0.5);
         if (metersOnly) {
-            drawModes(canvas, GetFocus() == window, displayed[bypass] >= 0.5);
-            drawTransfer(canvas, displayed[bypass] >= 0.5);
+            if (curveVisible) {
+                drawModes(canvas, GetFocus() == window, displayed[bypass] >= 0.5);
+                drawTransfer(canvas, displayed[bypass] >= 0.5);
+            }
             Graphics target(dc);
             target.DrawImage(&buffer, 0, top, static_cast<int>(area.right), rows);
             return;
@@ -1002,7 +1044,10 @@ private:
             Pen ring(accent, 1.f);
             canvas.DrawEllipse(&ring, powerX - 15, powerY - 15, 30.f, 30.f);
         }
-        drawTransfer(canvas, off);
+        if (curveVisible) {
+            drawTransfer(canvas, off);
+            canvas.TranslateTransform(0.f, float(curveHeight()));
+        }
         drawCuts(canvas, hasFocus, off);
         drawResponse(canvas, hasFocus, off);
         Graphics target(dc);
@@ -1010,7 +1055,7 @@ private:
     }
 
     IPtr<Controller> controller;
-    bool compact = false;
+    bool compact = false, curveVisible = false;
     PeakDisplay inMeter, outMeter;
     HMODULE instance = nullptr;
     HWND window = nullptr;
