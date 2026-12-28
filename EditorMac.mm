@@ -105,7 +105,8 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
     power.image = [NSImage imageWithSystemSymbolName:@"power" accessibilityDescription:@"Bypass"];
     [power setAccessibilityLabel:@"Bypass"];
     [self registerControl:power forParameter:bypass];
-    [self addSegments:shape names:@[@"Tanh", @"Cubic", @"Soft", @"Hard"] frame:NSMakeRect(68, 204, 210, 24)];
+    [self addSegments:shape names:@[@"Tanh", @"Cubic", @"Knee"] frame:NSMakeRect(22, 204, 158, 24)];
+    [self addSlider:knee label:@"Knee width" x:186 y:214 length:96];
     [self addSegments:oversampling names:@[@"Off", @"2×", @"4×"] frame:NSMakeRect(397, 204, 174, 24)];
     [self addSlider:hpFreq label:@"High-pass" x:114 y:263 length:170];
     [self addSlider:lpFreq label:@"Low-pass" x:388 y:263 length:170];
@@ -205,6 +206,11 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
     } else if ([sender isKindOfClass:NSPopUpButton.class]) {
         value = ((NSPopUpButton*)sender).indexOfSelectedItem / 3.0;
     }
+    if (id == knee && clipIndex(_controller->getParamNormalized(shape)) == 3) {
+        _controller->beginEdit(shape);
+        [self setParameter:shape value:clipValue(2)];
+        _controller->endEdit(shape);
+    }
     _controller->beginEdit(id);
     [self setParameter:id value:value];
     _controller->endEdit(id);
@@ -260,6 +266,12 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
             ? [NSString stringWithFormat:@"%.2fk", hz / 1000] : [NSString stringWithFormat:@"%.0f Hz", hz];
         _readouts[@(ids.gain)].stringValue = [NSString stringWithFormat:@"%+.1f dB", plain(ids.gain, values[ids.gain])];
     }
+    const int mode = clipIndex(values[shape]);
+    const double widthValue = mode == 3 ? 0 : values[knee];
+    _controls[@(knee)].enabled = clipButton(mode) == 2;
+    _controls[@(knee)].doubleValue = widthValue;
+    _readouts[@(knee)].stringValue = clipButton(mode) != 2 ? @"—" : widthValue == 0 ? @"0% Hard"
+        : [NSString stringWithFormat:@"%.1f%%", widthValue * 100];
     _readouts[@(inputGain)].stringValue = [NSString stringWithFormat:@"Input  %+.1f dB", plain(inputGain, values[inputGain])];
     _readouts[@(threshold)].stringValue = [NSString stringWithFormat:@"Threshold  %.1f dBFS", plain(threshold, values[threshold])];
     _readouts[@(output)].stringValue = [NSString stringWithFormat:@"Output  %+.1f dB", plain(output, values[output])];
@@ -318,7 +330,6 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
     drawMeter(35, @"IN", _inMeter);
     drawMeter(335, @"OUT", _outMeter);
     if (NSMaxY(dirty) < 190) return;
-    caption(@"Clip", 25, 209, text);
     caption(@"Oversampling", 290, 209, text);
     caption(@"Filters", 31, 263, text);
     caption(@"Emphasis", 23, 304, text, 14);

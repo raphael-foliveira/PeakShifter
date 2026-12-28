@@ -183,9 +183,9 @@ int main()
             require((driven.takePeakReduction() > 0) == (dry == 0), "Drive hits the clipper only when active");
         }
     }
-    require(softClip(0.75, 1.0) == 0.75, "The linear region ends at the start of the knee");
-    require(softClip(1.25, 1.0) == 1.0 && softClip(-10.0, 1.0) == -1.0, "Both clip polarities saturate");
-    require(std::abs(softClip(1.0, 1.0) - 0.9375) < 1e-14, "The midpoint lies on the soft knee");
+    require(kneeClip(0.75, 1.0, defaults[knee]) == 0.75, "The linear region ends at the start of the knee");
+    require(kneeClip(1.25, 1.0, defaults[knee]) == 1.0 && kneeClip(-10.0, 1.0, defaults[knee]) == -1.0, "Both clip polarities saturate");
+    require(std::abs(kneeClip(1.0, 1.0, defaults[knee]) - 0.9375) < 1e-14, "The midpoint lies on the soft knee");
     require(hardClip(0.99, 1.0) == 0.99 && hardClip(-2.0, 1.0) == -1.0, "Hard clip has a sharp ceiling");
     for (double limit : {0.02, 0.5, 1.0}) {
         double last = 0;
@@ -214,7 +214,31 @@ int main()
                 require(std::abs(y / limit - 23.0 / 27.0) < 1e-5, "Cubic at all oversampling settings");
         }
     }
-    for (int button = 0; button < 4; ++button)
+    require(knee == 22 && defaults[knee] == 0.25, "Append width without changing released IDs");
+    require(clipButton(clipIndex(1.0)) == 2, "Legacy Hard displays as Knee");
+    for (double width : {0.0, 1e-10, 0.25, 0.5, 1.0}) {
+        auto v = defaults;
+        v[knee] = width;
+        Engine e;
+        e.prepare(48000);
+        v[oversampling] = 0;
+        v[threshold] = 1;
+        e.reset(v);
+        double last = 0;
+        for (int i = 0; i <= 2000; ++i) {
+            const double x = i / 1000.0;
+            const double y = e.process(0, x);
+            require(y >= last && y <= 1 && y <= x, "Knee is monotone and bounded");
+            require(std::abs(y + e.process(1, -x)) < 1e-12, "Knee is symmetric");
+            if (width == 0) require(y == hardClip(x, 1), "Zero width hard clips");
+            last = y;
+        }
+        require(std::abs(e.process(0, 1) - (1 - width / 4)) < 1e-12, "Knee midpoint");
+        v[shape] = 1;
+        e.reset(v);
+        require(e.process(0, 1) == 1, "Legacy Hard ignores width");
+    }
+    for (int button = 0; button < 3; ++button)
         require(clipButton(clipIndex(clipValue(button))) == button, "Clip buttons round trip");
     for (double limit : {0.02, 0.5, 1.0}) {
         double previous = 0;

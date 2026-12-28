@@ -29,11 +29,11 @@ static bool readState(IBStream* state, Values& values)
         return false;
     IBStreamer stream(state, kLittleEndian);
     int32 version = 0;
-    if (!stream.readInt32(version) || version < 1 || version > 8)
+    if (!stream.readInt32(version) || version < 1 || version > 9)
         return false;
     values = defaults;
     const unsigned count = version == 1 ? oversampling : version == 2 ? eqMode
-        : version < 5 ? emphasisOn : version < 7 ? inputGain : parameterCount;
+        : version < 5 ? emphasisOn : version < 7 ? inputGain : version < 9 ? knee : parameterCount;
     for (unsigned i = 0; i < count; ++i) {
         auto& value = values[i];
         if (!stream.readDouble(value) || !std::isfinite(value))
@@ -170,7 +170,7 @@ public:
             return kInvalidArgument;
         IBStreamer stream(state, kLittleEndian);
         const auto values = snapshot();
-        return stream.writeInt32(8) && stream.writeDoubleArray(values.data(), parameterCount)
+        return stream.writeInt32(9) && stream.writeDoubleArray(values.data(), parameterCount)
             ? kResultOk : kResultFalse;
     }
 
@@ -376,10 +376,10 @@ tresult PLUGIN_API Controller::initialize(FUnknown* context)
     parameters.addParameter(modes);
     auto* shapes = new StringListParameter(STR16("Clip Mode"), shape, nullptr,
                                            ParameterInfo::kCanAutomate | ParameterInfo::kIsList);
-    shapes->appendString(STR16("Soft"));
+    shapes->appendString(STR16("Knee"));
     shapes->appendString(STR16("Cubic"));
     shapes->appendString(STR16("Tanh"));
-    shapes->appendString(STR16("Hard"));
+    shapes->appendString(STR16("Hard (legacy)"));
     parameters.addParameter(shapes);
     const auto addChoice = [this](const TChar* name, Parameter id, std::initializer_list<const TChar*> items) {
         auto* list = new StringListParameter(name, id, nullptr, ParameterInfo::kCanAutomate | ParameterInfo::kIsList);
@@ -404,6 +404,7 @@ tresult PLUGIN_API Controller::initialize(FUnknown* context)
     parameters.addParameter(new ControlParameter(STR16("Output Low-Pass Frequency"), lpFreq, STR16("Hz"), 1000, 20000));
     addChoice(STR16("Emphasis EQ"), emphasisOn, {STR16("Off"), STR16("On")});
     parameters.addParameter(new ControlParameter(STR16("Input Gain"), inputGain, STR16("dB"), -24, 24));
+    parameters.addParameter(new ControlParameter(STR16("Knee Width"), knee, STR16("%"), 0, 100));
     return kResultOk;
 }
 
