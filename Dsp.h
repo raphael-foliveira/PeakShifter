@@ -258,6 +258,32 @@ struct Settings {
     double highPass = 0.0, lowPass = 0.0;
 };
 
+inline Settings transferSettings(const Values& values)
+{
+    Settings settings;
+    settings.limit = gain(plain(threshold, values[threshold]));
+    settings.drive = gain(plain(inputGain, values[inputGain]));
+    settings.trim = gain(plain(output, values[output]));
+    settings.dry = plain(bypass, values[bypass]);
+    // Legacy Hard automation selects the same curve with zero width.
+    const auto clipMode = clipIndex(values[shape]);
+    settings.tanhWeight = clipMode == 2 ? 1.0 : 0.0;
+    settings.kneeWidth = clipMode == 3 ? 0.0 : values[knee];
+    settings.cubic = clipMode == 1 ? 1.0 : 0.0;
+    return settings;
+}
+
+inline double shapeSample(double pre, const Settings& settings)
+{
+    const double soft = kneeClip(pre, settings.limit, settings.kneeWidth);
+    double clipped = soft;
+    if (settings.cubic > 0.0)
+        clipped += settings.cubic * (cubicClip(pre, settings.limit) - soft);
+    if (settings.tanhWeight > 0.0)
+        clipped += settings.tanhWeight * (tanhClip(pre, settings.limit) - soft);
+    return clipped;
+}
+
 struct ClipFilter {
     std::array<FilterState, 2> preState, postState;
 
@@ -265,12 +291,7 @@ struct ClipFilter {
     {
         const double first = preState[0].process(sample, settings.pre[0]);
         const double pre = preState[1].process(first, settings.pre[1]);
-        const double soft = kneeClip(pre, settings.limit, settings.kneeWidth);
-        double clipped = soft;
-        if (settings.cubic > 0.0)
-            clipped += settings.cubic * (cubicClip(pre, settings.limit) - soft);
-        if (settings.tanhWeight > 0.0)
-            clipped += settings.tanhWeight * (tanhClip(pre, settings.limit) - soft);
+        const double clipped = shapeSample(pre, settings);
         const double delta = clipped - pre;
         // Measure only what the clipper removes, at its internal sample rate.
         if (delta != 0.0 && settings.dry < 1.0 && std::abs(pre) > 0.0)
@@ -412,19 +433,10 @@ public:
 
     Settings settingsFor(const Values& values) const
     {
-        Settings settings;
+        Settings settings = transferSettings(values);
         settings.pre = emphasisFilters(rate, mode, values).sections;
         updateInverse(settings);
         settings.cuts = cutFilters(rate, values);
-        settings.limit = gain(plain(threshold, values[threshold]));
-        settings.drive = gain(plain(inputGain, values[inputGain]));
-        settings.trim = gain(plain(output, values[output]));
-        settings.dry = plain(bypass, values[bypass]);
-        // Legacy Hard automation selects the same curve with zero width.
-        const auto clipMode = clipIndex(values[shape]);
-        settings.tanhWeight = clipMode == 2 ? 1.0 : 0.0;
-        settings.kneeWidth = clipMode == 3 ? 0.0 : values[knee];
-        settings.cubic = clipMode == 1 ? 1.0 : 0.0;
         settings.highPass = cutEnabled(hpFreq, values[hpFreq]);
         settings.lowPass = cutEnabled(lpFreq, values[lpFreq]);
         return settings;

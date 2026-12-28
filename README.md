@@ -5,6 +5,7 @@ PeakShifter is a clipper for kick transients and buses. [Download the Windows x6
 ![Compact view with Emphasis off](docs/peakshifter-compact.png)
 
 - **Clip** selects Tanh for gradual saturation, Cubic for a smooth transition to a flat ceiling, or Knee for an adjustable quadratic transition. Drag the percentage vertically on Windows or use the slider on macOS. At **0%** Knee hard clips. The default **25%** matches the original Soft mode. At **100%** rounding spans zero to twice the threshold amplitude. Tanh and Cubic ignore width. The host retains Hard (legacy) for old automation. Changing its width in the editor switches to Knee.
+- **Transfer** plots input level horizontally and output level vertically in dBFS. The dashed diagonal marks unity. The curve includes Input, the clipper and Output. It excludes EQ, filters and oversampling because those depend on surrounding samples. Bypass shows unity.
 - **Oversampling** offers Off, 2×, and 4× with 0, 20, and 40 samples of plug-in latency respectively.
 - **Input** adds up to 24 dB of gain or attenuation before filtering and clipping. **Threshold** sets the internal ceiling, and **Output** adjusts the level sent to the next plug-in.
 - **IN and OUT** show sample peaks in dBFS across both channels, after input gain and after output trim. The readouts hold peaks for 0.8 seconds.

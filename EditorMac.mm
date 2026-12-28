@@ -1,6 +1,7 @@
 #import <AppKit/AppKit.h>
 
 #include "EmphasisGraph.h"
+#include "TransferGraph.h"
 #include "Plugin.h"
 #include "public.sdk/source/common/pluginview.h"
 #include <cstring>
@@ -10,9 +11,9 @@ using namespace Steinberg::Vst;
 using namespace peakshifter;
 
 namespace {
-constexpr int width = 600, height = 618, compactHeight = 366;
+constexpr int width = 600, height = 618 + TransferGraph::height, compactHeight = 366 + TransferGraph::height;
 const ViewRect editorRect(0, 0, width, height);
-const NSRect graph = {{55, 331}, {510, 164}};
+const NSRect graph = {{55, 331 + TransferGraph::height}, {510, 164}};
 constexpr double graphRange = plotRangeDb;
 
 NSColor* color(double r, double g, double b)
@@ -42,6 +43,42 @@ void line(NSPoint a, NSPoint b, NSColor* ink)
 {
     [ink setStroke];
     [NSBezierPath strokeLineFromPoint:a toPoint:b];
+}
+
+void drawTransfer(const Values& values)
+{
+    using Plot = TransferGraph;
+    const Plot plot(values);
+    const bool off = values[bypass] >= 0.5;
+    NSColor* text = color(.75,.82,.79);
+    NSColor* grid = color(.21,.29,.28);
+    NSColor* trace = off ? color(.97,.75,.49) : color(.61,.93,.83);
+    panel(NSMakeRect(16, 248, 568, Plot::height - 4), color(.07,.12,.13));
+    caption(@"Transfer   /   Output (dBFS)", 27, 252, text);
+    caption(off ? @"Bypassed" : @"Input (dBFS)  →", 465, 252, trace);
+    for (int db = Plot::minimum; db <= Plot::maximum; db += Plot::step) {
+        const auto x = Plot::x(db);
+        const auto y = Plot::y(db);
+        line(NSMakePoint(x, Plot::top), NSMakePoint(x, Plot::bottom), grid);
+        line(NSMakePoint(Plot::left, y), NSMakePoint(Plot::right, y), grid);
+        NSString* tick = [NSString stringWithFormat:@"%d", db];
+        caption(tick, 28, y - 6, text, 10);
+        caption(tick, x - 7, Plot::bottom + 3, text, 10);
+    }
+    NSBezierPath* unity = [NSBezierPath bezierPath];
+    const CGFloat dash[] = {4, 3};
+    [unity setLineDash:dash count:2 phase:0];
+    [unity moveToPoint:NSMakePoint(Plot::left, Plot::bottom)];
+    [unity lineToPoint:NSMakePoint(Plot::right, Plot::top)];
+    [color(.47,.55,.54) setStroke];
+    [unity stroke];
+    NSBezierPath* curve = [NSBezierPath bezierPath];
+    [curve moveToPoint:NSMakePoint(Plot::left, plot.pixelY(0))];
+    for (int i = 1; i <= Plot::width; ++i)
+        [curve lineToPoint:NSMakePoint(Plot::left + i, plot.pixelY(i))];
+    [trace setStroke];
+    curve.lineWidth = 2;
+    [curve stroke];
 }
 
 void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
@@ -108,9 +145,9 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
     [self addSegments:shape names:@[@"Tanh", @"Cubic", @"Knee"] frame:NSMakeRect(22, 204, 158, 24)];
     [self addSlider:knee label:@"Knee width" x:186 y:214 length:96];
     [self addSegments:oversampling names:@[@"Off", @"2×", @"4×"] frame:NSMakeRect(397, 204, 174, 24)];
-    [self addSlider:hpFreq label:@"High-pass" x:114 y:263 length:170];
-    [self addSlider:lpFreq label:@"Low-pass" x:388 y:263 length:170];
-    [self addSegments:emphasisOn names:@[@"Off", @"On"] frame:NSMakeRect(111, 301, 105, 23)];
+    [self addSlider:hpFreq label:@"High-pass" x:114 y:263 + TransferGraph::height length:170];
+    [self addSlider:lpFreq label:@"Low-pass" x:388 y:263 + TransferGraph::height length:170];
+    [self addSegments:emphasisOn names:@[@"Off", @"On"] frame:NSMakeRect(111, 301 + TransferGraph::height, 105, 23)];
     [self addBand:0 x:42];
     [self addBand:1 x:322];
 
@@ -148,7 +185,7 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
 
 - (void)addBandKnob:(peakshifter::Parameter)id label:(NSString*)label center:(CGFloat)x tint:(NSColor*)tint
 {
-    NSSlider* dial = [[NSSlider alloc] initWithFrame:NSMakeRect(x - 21, 524, 42, 42)];
+    NSSlider* dial = [[NSSlider alloc] initWithFrame:NSMakeRect(x - 21, 524 + TransferGraph::height, 42, 42)];
     dial.sliderType = NSSliderTypeCircular;
     dial.minValue = 0;
     dial.maxValue = 1;
@@ -159,7 +196,7 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
     readout.font = [NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightMedium];
     readout.textColor = tint;
     readout.alignment = NSTextAlignmentCenter;
-    readout.frame = NSMakeRect(x - 29, 570, 58, 18);
+    readout.frame = NSMakeRect(x - 29, 570 + TransferGraph::height, 58, 18);
     _readouts[@(id)] = readout;
     [self addSubview:readout];
 }
@@ -167,7 +204,7 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
 - (void)addBand:(unsigned)index x:(CGFloat)x
 {
     const auto ids = bands[index];
-    NSPopUpButton* menu = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(x, 533, 88, 25) pullsDown:NO];
+    NSPopUpButton* menu = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(x, 533 + TransferGraph::height, 88, 25) pullsDown:NO];
     menu.font = [NSFont systemFontOfSize:11];
     [menu addItemsWithTitles:@[@"Off", @"Low shelf", @"Bell", @"High shelf"]];
     [menu setAccessibilityLabel:index ? @"Band B type" : @"Band A type"];
@@ -331,8 +368,9 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
     drawMeter(335, @"OUT", _outMeter);
     if (NSMaxY(dirty) < 190) return;
     caption(@"Oversampling", 290, 209, text);
-    caption(@"Filters", 31, 263, text);
-    caption(@"Emphasis", 23, 304, text, 14);
+    drawTransfer(_values);
+    caption(@"Filters", 31, 263 + TransferGraph::height, text);
+    caption(@"Emphasis", 23, 304 + TransferGraph::height, text, 14);
     if (_values[emphasisOn] < 0.5) return;
     panel(graph, color(.07, .12, .13));
     for (int db = -plotRangeDb; db <= plotRangeDb; db += plotStepDb) {
@@ -392,8 +430,8 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
             caption(i ? @"B" : @"A", pt.x - 3.5, pt.y - 7, color(.06,.15,.14), 10);
         }
     }
-    caption(@"A", 26, 538, mint);
-    caption(@"B", 306, 538, amber);
+    caption(@"A", 26, 538 + TransferGraph::height, mint);
+    caption(@"B", 306, 538 + TransferGraph::height, amber);
 }
 
 - (void)mouseDown:(NSEvent*)event

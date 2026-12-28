@@ -1,5 +1,6 @@
 #include "Plugin.h"
 #include "EmphasisGraph.h"
+#include "TransferGraph.h"
 #include "public.sdk/source/common/pluginview.h"
 #include <windows.h>
 #include <windowsx.h>
@@ -15,7 +16,7 @@ using namespace Gdiplus;
 namespace peakshifter {
 namespace {
 
-constexpr int width = 600, height = 618, compactHeight = 366;
+constexpr int width = 600, height = 618 + TransferGraph::height, compactHeight = 366 + TransferGraph::height;
 constexpr wchar_t windowClass[] = L"PeakShifterEditor_2C771D4E";
 const ViewRect initialRect(0, 0, width, height);
 const Color chassis(32, 42, 42), rail(35, 47, 48), railEdge(74, 88, 87);
@@ -42,7 +43,7 @@ constexpr std::array<unsigned, 18> order {
 constexpr std::array<const wchar_t*, 3> names { L"Input", L"Threshold", L"Output" };
 constexpr std::array<float, 3> knobCenters {116.f, 300.f, 484.f};
 constexpr std::array<const wchar_t*, 4> typeNames {L"Off", L"Low shelf", L"Bell", L"High shelf"};
-constexpr float modeRow = 211, cutTop = 248, responseTop = cutTop + 62;
+constexpr float modeRow = 211, cutTop = 248 + TransferGraph::height, responseTop = cutTop + 62;
 constexpr float clipX = 27, clipCell = 53, osX = 397, osCell = 58;
 constexpr float powerX = 564, powerY = 36;
 constexpr float plotLeft = 55, plotTop = responseTop + 48, plotWidth = 509, plotHeight = 151;
@@ -808,6 +809,32 @@ private:
 
     }
 
+    void drawTransfer(Graphics& canvas, bool off) const
+    {
+        using Plot = TransferGraph;
+        const Plot plot(displayed);
+        rounded(canvas, 16, 248, 568, Plot::height - 4, 9, Color(21, 33, 35), railEdge);
+        label(canvas, L"Transfer   /   Output (dBFS)", 27, 250, 220, 20, 12, paper, true);
+        label(canvas, off ? L"Bypassed" : L"Input (dBFS)  →", 414, 250, 158, 20, 12, off ? amber : mint, true, true);
+        Pen grid(Color(48, 67, 69)), unity(Color(119, 141, 137));
+        unity.SetDashStyle(DashStyleDash);
+        for (int db = Plot::minimum; db <= Plot::maximum; db += Plot::step) {
+            const float x = static_cast<float>(Plot::x(db)), y = static_cast<float>(Plot::y(db));
+            canvas.DrawLine(&grid, x, float(Plot::top), x, float(Plot::bottom));
+            canvas.DrawLine(&grid, float(Plot::left), y, float(Plot::right), y);
+            wchar_t tick[8];
+            swprintf_s(tick, L"%d", db);
+            label(canvas, tick, 20, y - 7, 33, 14, 10, muted, false, true);
+            label(canvas, tick, x - 17, Plot::bottom + 2, 34, 16, 10, muted, false, true);
+        }
+        canvas.DrawLine(&unity, Plot::left, Plot::bottom, Plot::right, Plot::top);
+        std::array<PointF, Plot::width + 1> points;
+        for (int i = 0; i <= Plot::width; ++i)
+            points[i] = PointF(float(Plot::left + i), static_cast<float>(plot.pixelY(i)));
+        Pen trace(off ? amber : mint, 2.f);
+        canvas.DrawLines(&trace, points.data(), static_cast<int>(points.size()));
+    }
+
     void drawCuts(Graphics& canvas, bool hasFocus, bool off)
     {
         const float cutCenterY = cutTop + 29;
@@ -952,6 +979,7 @@ private:
             Pen ring(accent, 1.f);
             canvas.DrawEllipse(&ring, powerX - 15, powerY - 15, 30.f, 30.f);
         }
+        drawTransfer(canvas, off);
         drawCuts(canvas, hasFocus, off);
         drawResponse(canvas, hasFocus, off);
         Graphics target(dc);

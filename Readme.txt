@@ -40,6 +40,9 @@ Clip mode       Tanh rounds peaks most gradually. Cubic reaches a flat
                 Drag the percentage vertically on Windows or use the
                 slider on macOS. Tanh and Cubic ignore knee width.
                 Set both band gains to 0 dB for conventional broadband clipping.
+Transfer        Horizontal input and vertical output levels in dBFS.
+                The dashed line marks unity. The plot includes Input,
+                clipping and Output. It excludes EQ and resampling.
 Oversampling    Off (0 samples), 2x (20 samples), or 4x (40 samples).
                 Use Off for tracking and switch modes with playback
                 stopped so the host can update delay compensation.

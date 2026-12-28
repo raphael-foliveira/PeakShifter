@@ -1,4 +1,5 @@
 #include "Dsp.h"
+#include "TransferGraph.h"
 #include <cstdlib>
 #include <iostream>
 
@@ -158,6 +159,29 @@ static void checkShelves()
 
 int main()
 {
+    for (double mode : {0., 1./3, 2./3, 1.}) {
+        for (double width : {0., 0.25, 1.}) {
+            auto v = defaults;
+            v[shape] = mode;
+            v[knee] = width;
+            v[inputGain] = normalized(inputGain, 9);
+            v[threshold] = normalized(threshold, -8);
+            v[output] = normalized(output, -4);
+            v[oversampling] = 0;
+            Engine reference;
+            reference.prepare(48000);
+            reference.reset(v);
+            const TransferGraph graph(v);
+            for (int db = TransferGraph::minimum; db <= TransferGraph::maximum; ++db) {
+                const double expected = 20 * std::log10(reference.process(0, gain(db)));
+                require(std::abs(expected - graph.outputDb(db)) < 1e-9, "Transfer tracks native DSP");
+                require(std::abs(graph.pixelY(TransferGraph::x(db) - TransferGraph::left)
+                    - TransferGraph::y(expected)) < 1e-9, "Transfer pixel mapping");
+            }
+            v[bypass] = 1;
+            require(TransferGraph(v).outputDb(-4) == -4, "Bypass shows unity");
+        }
+    }
     checkShelves();
     require(plain(threshold, defaults[threshold]) == -1.0, "New threshold defaults to -1 dBFS");
     require(defaults[emphasisOn] == 0.0, "New instances start with emphasis off");
