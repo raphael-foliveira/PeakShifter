@@ -650,7 +650,7 @@ private:
             RECT strip {};
             GetClientRect(window, &strip);
             strip.top = static_cast<LONG>(159 * verticalScale());
-            strip.bottom = static_cast<LONG>(196 * verticalScale());
+            strip.bottom = static_cast<LONG>((TransferGraph::bottom + 8) * verticalScale());
             InvalidateRect(window, &strip, FALSE);
         }
     }
@@ -809,6 +809,26 @@ private:
 
     }
 
+    void drawModes(Graphics& canvas, bool hasFocus, bool off)
+    {
+        const wchar_t* const shapes[] { L"Tanh", L"Cubic", L"Knee" };
+        const wchar_t* const modes[] { L"Off", L"2×", L"4×" };
+        segmented(canvas, shape, shapes, 3, clipX, clipCell, hasFocus, off);
+        const bool activeKnee = enabled(knee);
+        const double widthValue = controlValue(knee);
+        wchar_t kneeText[24];
+        swprintf_s(kneeText, L"%.1f%%", widthValue * 100);
+        rounded(canvas, 193, modeRow, 85, 31, 6, ink, hasFocus && focused == knee ? mint : railEdge);
+        if (activeKnee && widthValue > 0) {
+            SolidBrush fill(off ? muted : mint);
+            canvas.FillRectangle(&fill, 199.f, modeRow + 25.f, static_cast<float>(73 * widthValue), 2.f);
+        }
+        label(canvas, !activeKnee ? L"—" : widthValue == 0 ? L"0% Hard" : kneeText,
+              193, modeRow, 85, 30, 13, activeKnee && !off ? mint : muted, true, true);
+        label(canvas, L"Oversampling", 290, modeRow, 102, 31, 13, paper);
+        segmented(canvas, oversampling, modes, 3, osX, osCell, hasFocus, off);
+    }
+
     void drawTransfer(Graphics& canvas, bool off) const
     {
         using Plot = TransferGraph;
@@ -816,9 +836,12 @@ private:
         rounded(canvas, 16, 248, 568, Plot::height - 4, 9, Color(21, 33, 35), railEdge);
         label(canvas, L"Transfer   /   Output (dBFS)", 27, 250, 220, 20, 12, paper, true);
         label(canvas, off ? L"Bypassed" : L"Input (dBFS)  →", 414, 250, 158, 20, 12, off ? amber : mint, true, true);
+        wchar_t reading[32] = L"OUT   —";
+        if (outMeter.level > -60) swprintf_s(reading, L"OUT  %+.1f dBFS", outMeter.level);
+        label(canvas, reading, 220, 250, 160, 20, 12, outMeter.level > 0 ? amber : muted, true, true);
         Pen grid(Color(48, 67, 69)), unity(Color(119, 141, 137));
         unity.SetDashStyle(DashStyleDash);
-        for (int db = Plot::minimum; db <= Plot::maximum; db += Plot::step) {
+        for (int db = -36; db <= Plot::maximum; db += Plot::step) {
             const float x = static_cast<float>(Plot::x(db)), y = static_cast<float>(Plot::y(db));
             canvas.DrawLine(&grid, x, float(Plot::top), x, float(Plot::bottom));
             canvas.DrawLine(&grid, float(Plot::left), y, float(Plot::right), y);
@@ -832,7 +855,20 @@ private:
         for (int i = 0; i <= Plot::width; ++i)
             points[i] = PointF(float(Plot::left + i), static_cast<float>(plot.pixelY(i)));
         Pen trace(off ? amber : mint, 2.f);
+        const auto saved = canvas.Save();
+        canvas.SetClip(RectF(Plot::left, Plot::top, Plot::width, Plot::depth));
         canvas.DrawLines(&trace, points.data(), static_cast<int>(points.size()));
+        canvas.Restore(saved);
+        const auto marker = plot.marker(inMeter.level);
+        if (marker.visible) {
+            const float x = static_cast<float>(marker.px), y = static_cast<float>(marker.py);
+            Pen guide(amber, 1.f);
+            guide.SetDashStyle(DashStyleDash);
+            canvas.DrawLine(&guide, x, y, x, float(Plot::bottom));
+            SolidBrush dot(marker.outside ? Color(255, 101, 86) : amber), rim(ink);
+            canvas.FillEllipse(&rim, x - 6, y - 6, 12.f, 12.f);
+            canvas.FillEllipse(&dot, x - 4, y - 4, 8.f, 8.f);
+        }
     }
 
     void drawCuts(Graphics& canvas, bool hasFocus, bool off)
@@ -902,7 +938,7 @@ private:
         RECT dirty {};
         const auto scale = static_cast<float>(verticalScale());
         const bool metersOnly = GetClipBox(dc, &dirty) == SIMPLEREGION &&
-            dirty.top >= 158 * scale && dirty.bottom <= 196 * scale && dirty.bottom > dirty.top;
+            dirty.top >= 158 * scale && dirty.bottom <= (TransferGraph::bottom + 8) * scale && dirty.bottom > dirty.top;
         const int top = metersOnly ? dirty.top : 0;
         const int rows = metersOnly ? dirty.bottom - dirty.top : area.bottom;
         Bitmap buffer(area.right, rows, PixelFormat32bppPARGB);
@@ -920,6 +956,8 @@ private:
         drawMeter(canvas, 331, L"OUT", outMeter);
         drawClipLight(canvas, controller->getParamNormalized(bypass) >= 0.5);
         if (metersOnly) {
+            drawModes(canvas, GetFocus() == window, displayed[bypass] >= 0.5);
+            drawTransfer(canvas, displayed[bypass] >= 0.5);
             Graphics target(dc);
             target.DrawImage(&buffer, 0, top, static_cast<int>(area.right), rows);
             return;
@@ -953,22 +991,7 @@ private:
             label(canvas, value, x + 17, 109, 96, 24, 14, inactive ? paper : mint, true, true, L"Consolas");
             label(canvas, names[i], x, 136, 130, 22, 13, ink, true, true);
         }
-        const wchar_t* const shapes[] { L"Tanh", L"Cubic", L"Knee" };
-        const wchar_t* const modes[] { L"Off", L"2×", L"4×" };
-        segmented(canvas, shape, shapes, 3, clipX, clipCell, hasFocus, off);
-        const bool activeKnee = enabled(knee);
-        const double widthValue = controlValue(knee);
-        wchar_t kneeText[24];
-        swprintf_s(kneeText, L"%.1f%%", widthValue * 100);
-        rounded(canvas, 193, modeRow, 85, 31, 6, ink, hasFocus && focused == knee ? mint : railEdge);
-        if (activeKnee && widthValue > 0) {
-            SolidBrush fill(off ? muted : mint);
-            canvas.FillRectangle(&fill, 199.f, modeRow + 25.f, static_cast<float>(73 * widthValue), 2.f);
-        }
-        label(canvas, !activeKnee ? L"—" : widthValue == 0 ? L"0% Hard" : kneeText,
-              193, modeRow, 85, 30, 13, activeKnee && !off ? mint : muted, true, true);
-        label(canvas, L"Oversampling", 290, modeRow, 102, 31, 13, paper);
-        segmented(canvas, oversampling, modes, 3, osX, osCell, hasFocus, off);
+        drawModes(canvas, hasFocus, off);
         SolidBrush button(off ? Color(71, 65, 54) : ink);
         canvas.FillEllipse(&button, powerX - 13, powerY - 13, 26.f, 26.f);
         Pen power(off ? amber : mint, 2.f);

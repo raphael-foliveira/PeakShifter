@@ -178,9 +178,25 @@ int main()
                 require(std::abs(graph.pixelY(TransferGraph::x(db) - TransferGraph::left)
                     - TransferGraph::y(expected)) < 1e-9, "Transfer pixel mapping");
             }
+            const auto point = graph.marker(-3);
+            require(point.visible && !point.outside && std::abs(point.px - TransferGraph::x(-12)) < 1e-9
+                && std::abs(point.py - TransferGraph::y(graph.outputDb(-12))) < 1e-9,
+                "Marker compensates for input gain once");
+            require(!graph.marker(-60).visible && !graph.marker(-35).visible, "Quiet input hides marker");
+            require(graph.marker(14).outside && graph.marker(14).px == TransferGraph::right, "Input past right edge");
             v[bypass] = 1;
+            require(TransferGraph(v).marker(-3).px == TransferGraph::x(-3), "Bypass marker ignores gain");
             require(TransferGraph(v).outputDb(-4) == -4, "Bypass shows unity");
         }
+    }
+    {
+        auto v = defaults;
+        v[output] = 1;
+        v[knee] = 0;
+        const TransferGraph plot(v);
+        require(plot.marker(0).outside && plot.marker(0).py == TransferGraph::top,
+                "Output trim can push the marker above the viewport");
+        require(plot.pixelY(TransferGraph::width) < TransferGraph::top, "No false ceiling at +3");
     }
     checkShelves();
     require(plain(threshold, defaults[threshold]) == -1.0, "New threshold defaults to -1 dBFS");

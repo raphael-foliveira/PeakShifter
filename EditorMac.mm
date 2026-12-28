@@ -45,7 +45,7 @@ void line(NSPoint a, NSPoint b, NSColor* ink)
     [NSBezierPath strokeLineFromPoint:a toPoint:b];
 }
 
-void drawTransfer(const Values& values)
+void drawTransfer(const Values& values, double inDb, double outDb)
 {
     using Plot = TransferGraph;
     const Plot plot(values);
@@ -56,7 +56,9 @@ void drawTransfer(const Values& values)
     panel(NSMakeRect(16, 248, 568, Plot::height - 4), color(.07,.12,.13));
     caption(@"Transfer   /   Output (dBFS)", 27, 252, text);
     caption(off ? @"Bypassed" : @"Input (dBFS)  →", 465, 252, trace);
-    for (int db = Plot::minimum; db <= Plot::maximum; db += Plot::step) {
+    NSString* reading = outDb > -60 ? [NSString stringWithFormat:@"OUT  %+.1f dBFS", outDb] : @"OUT   —";
+    caption(reading, 252, 252, outDb > 0 ? color(.97,.75,.49) : text);
+    for (int db = -36; db <= Plot::maximum; db += Plot::step) {
         const auto x = Plot::x(db);
         const auto y = Plot::y(db);
         line(NSMakePoint(x, Plot::top), NSMakePoint(x, Plot::bottom), grid);
@@ -78,7 +80,25 @@ void drawTransfer(const Values& values)
         [curve lineToPoint:NSMakePoint(Plot::left + i, plot.pixelY(i))];
     [trace setStroke];
     curve.lineWidth = 2;
+    [NSGraphicsContext saveGraphicsState];
+    NSRectClip(NSMakeRect(Plot::left, Plot::top, Plot::width, Plot::depth));
     [curve stroke];
+    [NSGraphicsContext restoreGraphicsState];
+    const auto marker = plot.marker(inDb);
+    if (marker.visible) {
+        const auto x = marker.px, y = marker.py;
+        NSBezierPath* guide = [NSBezierPath bezierPath];
+        [guide setLineDash:dash count:2 phase:0];
+        [guide moveToPoint:NSMakePoint(x, y)];
+        [guide lineToPoint:NSMakePoint(x, Plot::bottom)];
+        [color(.97,.75,.49) setStroke];
+        [guide stroke];
+        [color(.14,.20,.20) setFill];
+        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x-6,y-6,12,12)] fill];
+        NSColor* dot = marker.outside ? color(1,.4,.34) : color(.97,.75,.49);
+        [dot setFill];
+        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x-4,y-4,8,8)] fill];
+    }
 }
 
 void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
@@ -340,6 +360,7 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
         self.needsDisplay = YES;
     } else if (oldLight != _light || inChanged || outChanged) {
         [self setNeedsDisplayInRect:NSMakeRect(14, 145, 572, 35)];
+        [self setNeedsDisplayInRect:NSMakeRect(14, 248, 572, TransferGraph::height)];
     }
 }
 
@@ -368,7 +389,7 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
     drawMeter(335, @"OUT", _outMeter);
     if (NSMaxY(dirty) < 190) return;
     caption(@"Oversampling", 290, 209, text);
-    drawTransfer(_values);
+    drawTransfer(_values, _inMeter.level, _outMeter.level);
     caption(@"Filters", 31, 263 + TransferGraph::height, text);
     caption(@"Emphasis", 23, 304 + TransferGraph::height, text, 14);
     if (_values[emphasisOn] < 0.5) return;

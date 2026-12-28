@@ -43,6 +43,9 @@ Clip mode       Tanh rounds peaks most gradually. Cubic reaches a flat
 Transfer        Horizontal input and vertical output levels in dBFS.
                 The dashed line marks unity. The plot includes Input,
                 clipping and Output. It excludes EQ and resampling.
+                Both axes span -39 to +3 dBFS. The dot follows the
+                input peak on the curve and turns red above range.
+                OUT shows the measured level, which can exceed 0 dBFS.
 Oversampling    Off (0 samples), 2x (20 samples), or 4x (40 samples).
                 Use Off for tracking and switch modes with playback
                 stopped so the host can update delay compensation.
