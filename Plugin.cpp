@@ -29,11 +29,11 @@ static bool readState(IBStream* state, Values& values)
         return false;
     IBStreamer stream(state, kLittleEndian);
     int32 version = 0;
-    if (!stream.readInt32(version) || version < 1 || version > 9)
+    if (!stream.readInt32(version) || version < 1 || version > 10)
         return false;
     values = defaults;
     const unsigned count = version == 1 ? oversampling : version == 2 ? eqMode
-        : version < 5 ? emphasisOn : version < 7 ? inputGain : version < 9 ? knee : parameterCount;
+        : version < 5 ? emphasisOn : version < 7 ? inputGain : version < 9 ? knee : version < 10 ? showCurve : parameterCount;
     for (unsigned i = 0; i < count; ++i) {
         auto& value = values[i];
         if (!stream.readDouble(value) || !std::isfinite(value))
@@ -170,7 +170,7 @@ public:
             return kInvalidArgument;
         IBStreamer stream(state, kLittleEndian);
         const auto values = snapshot();
-        return stream.writeInt32(9) && stream.writeDoubleArray(values.data(), parameterCount)
+        return stream.writeInt32(10) && stream.writeDoubleArray(values.data(), parameterCount)
             ? kResultOk : kResultFalse;
     }
 
@@ -405,6 +405,11 @@ tresult PLUGIN_API Controller::initialize(FUnknown* context)
     addChoice(STR16("Emphasis EQ"), emphasisOn, {STR16("Off"), STR16("On")});
     parameters.addParameter(new ControlParameter(STR16("Input Gain"), inputGain, STR16("dB"), -24, 24));
     parameters.addParameter(new ControlParameter(STR16("Knee Width"), knee, STR16("%"), 0, 100));
+    // Persist the layout per instance without automating host window resizes.
+    auto* curve = new StringListParameter(STR16("Show Transfer Curve"), showCurve, nullptr, ParameterInfo::kIsList);
+    curve->appendString(STR16("Off"));
+    curve->appendString(STR16("On"));
+    parameters.addParameter(curve);
     return kResultOk;
 }
 
@@ -479,8 +484,8 @@ tresult PLUGIN_API Controller::setParamNormalized(ParamID id, ParamValue value)
 
 BEGIN_FACTORY_DEF("DundasDSP", "", "")
 DEF_CLASS2(INLINE_UID_FROM_FUID(peakshifter::processorId), PClassInfo::kManyInstances, kVstAudioEffectClass,
-           "PeakShifter", Vst::kDistributable, "Fx|Distortion", "0.6.0", kVstVersionString,
+           "PeakShifter", Vst::kDistributable, "Fx|Distortion", "0.7.0", kVstVersionString,
            peakshifter::Processor::create)
 DEF_CLASS2(INLINE_UID_FROM_FUID(peakshifter::controllerId), PClassInfo::kManyInstances, kVstComponentControllerClass,
-           "PeakShifter Controller", 0, "", "0.6.0", kVstVersionString, peakshifter::Controller::create)
+           "PeakShifter Controller", 0, "", "0.7.0", kVstVersionString, peakshifter::Controller::create)
 END_FACTORY

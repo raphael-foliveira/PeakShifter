@@ -9,7 +9,7 @@ namespace peakshifter {
 enum Parameter : unsigned {
     emphasis, threshold, frequency, output, bypass, oversampling, shape,
     eqMode, aType, aGain, aFreq, aQ, bType, bGain, bFreq, bQ,
-    hpOn, hpFreq, lpOn, lpFreq, emphasisOn, inputGain, knee, parameterCount
+    hpOn, hpFreq, lpOn, lpFreq, emphasisOn, inputGain, knee, showCurve, parameterCount
 };
 constexpr double pi = 3.14159265358979323846;
 constexpr double bandGainLimitDb = 24.0;
@@ -19,7 +19,7 @@ inline const std::array<double, parameterCount> defaults {
     6.0 / 18.0, 35.0 / 36.0, 0.5041489057958163, 0.5, 0.0, 1.0, 0.0,
     1.0, 1.0 / 3.0, 0.5, toLog(250, 20, 20000), toLog(std::sqrt(0.5), 0.25, 8),
     1.0, 0.5, toLog(3500, 20, 20000), toLog(std::sqrt(0.5), 0.25, 8),
-    0.0, 0.0, 0.0, 1.0, 0.0, 0.5, 0.25
+    0.0, 0.0, 0.0, 1.0, 0.0, 0.5, 0.25, 0.0
 };
 
 inline bool cutEnabled(unsigned id, double value)
