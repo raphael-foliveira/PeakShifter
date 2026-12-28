@@ -1,0 +1,41 @@
+name: Publish Windows v0.8.0
+on:
+  push:
+    branches: [publish-080]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: raphael-foliveira/PeakShifter
+    steps:
+      - name: Package and verify Windows release
+        run: |
+          set -euo pipefail
+          gh api repos/$GH_REPO/actions/artifacts/18081393249/zip > artifact.zip
+          echo 'd975ccf830d9e6c29a8a7bcc84cace297b5b037d4edcede73edac3f846f3e79d  artifact.zip' | sha256sum -c -
+          file=PeakShifter-0.8.0-Windows-x64.zip
+          unzip -p artifact.zip PeakShifter-Windows-x64.zip > "$file"
+          unzip -t "$file"
+          unzip -p "$file" PeakShifter.vst3/Contents/Resources/moduleinfo.json | grep -F '"Version": "0.8.0"'
+          unzip -Z1 "$file" | grep -Fx 'PeakShifter.vst3/Contents/x86_64-win/PeakShifter.vst3'
+          cat > notes.md <<'EOF'
+          **Bias** adds even harmonics by making positive peaks saturate earlier. The new 0–100% knob works with Tanh, Cubic and Knee, including hard clipping. New instances and sessions saved with earlier versions start at 0% Bias to preserve the previous sound. The control supports automation, and a 5 Hz DC filter acts only on the added distortion.
+
+          Turn on **Curve** to see positive peaks in mint and negative peaks in amber. The dots show both responses at the same input magnitude. Live OUT shows the measured output after processing.
+
+          ![PeakShifter with Bias and Curve enabled](https://raw.githubusercontent.com/raphael-foliveira/PeakShifter/v0.8.0/docs/peakshifter-curve.png)
+
+          ### Windows x64 VST3
+
+          Close your DAW, extract the ZIP and copy the entire `PeakShifter.vst3` folder into `C:\Program Files\Common Files\VST3`. Reopen your DAW and rescan if needed.
+          EOF
+          gh release create v0.8.0 "$file" --target 7d6688f9fd01f22b6c397841581fa1b31f5de970 --title "PeakShifter v0.8.0" --notes-file notes.md --latest
+          gh release download v0.8.0 -D verify
+          cmp "$file" "verify/$file"
+          gh release view v0.8.0 --json assets --jq '.assets[].url'
+          test "$(gh release view v0.8.0 --json assets --jq '.assets[].name')" = "$file"
