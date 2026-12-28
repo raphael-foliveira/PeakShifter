@@ -29,7 +29,7 @@ jobs:
           for file in dist/*.zip; do unzip -t "$file"; done
           unzip -p dist/*Windows*.zip PeakShifter.vst3/Contents/Resources/moduleinfo.json | grep -F '0.7.1'
           unzip -Z1 dist/*AU*.zip | grep -Fx 'PeakShifter.component/Contents/MacOS/PeakShifter'
-          unzip -Z1 dist/*0-macOS*.zip | grep -Fx 'PeakShifter.vst3/Contents/MacOS/PeakShifter'
+          unzip -Z1 dist/PeakShifter-0.7.1-macOS-Universal-Preview.zip | grep -Fx 'PeakShifter.vst3/Contents/MacOS/PeakShifter'
           cat > notes.md <<'EOF'
           **Knee** combines Soft and Hard into one adjustable clip mode (#1). Turn the new Knee dial for continuous adjustment or right-click for presets. **0%** gives hard clipping and **25%** recreates the original Soft response. On Windows, double-click the dial to reset it to 25%. Tanh and Cubic are unchanged.
 
