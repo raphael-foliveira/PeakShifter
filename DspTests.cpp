@@ -56,6 +56,68 @@ static double filteredTone(Values values, double hz, double amplitude = 0.01)
     return 2.0 * std::hypot(sine, cosine) / (12000 * amplitude);
 }
 
+static void testSettledSmoothing()
+{
+    // Compare the cached-target path used in Processor::render with the
+    // original always-advance path, including overlapping automation ramps,
+    // repeated targets, long enough holds to settle, and fresh resets.
+    for (double rate : {44100.0, 48000.0, 96000.0, 192000.0}) {
+        for (double os : {0.0, 0.5, 1.0}) {
+            auto v = defaults;
+            v[oversampling] = os;
+            Engine reference, cached;
+            reference.prepare(rate);
+            cached.prepare(rate);
+            reference.reset(v);
+            cached.reset(v);
+            auto referenceTarget = reference.settingsFor(v);
+            const int count = int(rate * 0.5);
+            for (int i = 0; i < count; ++i) {
+                if (i == 7 || i == 31 || i == count / 2) {
+                    v[shape] = i == 31 ? 1.0 / 3.0 : 2.0 / 3.0;
+                    v[bias] = i == 31 ? 0.0 : 0.5;
+                    v[inputGain] = i == 31 ? 0.25 : 0.75;
+                    v[emphasisOn] = i == 31 ? 0.0 : 1.0;
+                    v[aGain] = i == 31 ? 0.2 : 0.8;
+                    v[bGain] = i == 31 ? 0.7 : 0.3;
+                    v[bQ] = i == 31 ? 0.4 : 0.65;
+                    v[bFreq] = i == 31 ? 0.6 : 0.85;
+                    v[hpFreq] = i == 31 ? 0.0 : 0.8;
+                    v[lpFreq] = i == 31 ? 1.0 : 0.5;
+                    v[output] = i == 31 ? 0.75 : 0.25;
+                    v[threshold] = i == 31 ? 0.8 : 0.5;
+                    v[bypass] = i == count / 2 ? 1.0 : 0.0;
+                    v[knee] = i == 31 ? 1.0 : 0.0;
+                    referenceTarget = reference.settingsFor(v);
+                    cached.updateTarget(v);
+                }
+                if (i % 128 == 0) cached.updateTarget(v);
+                reference.advance(referenceTarget);
+                cached.advanceTarget();
+                for (int ch = 0; ch < 2; ++ch) {
+                    const double input = 0.7 * std::sin(2.0 * pi * (ch ? 997 : 113) * i / rate);
+                    require(reference.meteredInput(input) == cached.meteredInput(input), "Cached smoothing input meter matches");
+                    require(reference.process(ch, input) == cached.process(ch, input), "Cached smoothing matches per-sample reference exactly");
+                }
+                if (i % 128 == 0)
+                    require(reference.takePeakReduction() == cached.takePeakReduction(), "Cached reduction meter matches");
+            }
+            v = defaults;
+            v[oversampling] = os;
+            reference.reset(v);
+            cached.reset(v);
+            cached.updateTarget(v);
+            referenceTarget = reference.settingsFor(v);
+            for (int i = 0; i < 256; ++i) {
+                reference.advance(referenceTarget);
+                cached.advanceTarget();
+                const double input = i % 2 ? 1.0 : -1.0;
+                require(reference.process(0, input) == cached.process(0, input), "Reset invalidates the previous target");
+            }
+        }
+    }
+}
+
 static void checkFilterOrder()
 {
     constexpr double rate = 48000.0;
@@ -574,6 +636,7 @@ int main()
             "Both cut filters stay active with emphasis off");
     advanced[bypass] = 1.0;
     require(std::abs(filteredTone(advanced, 20) - 1.0) < 1e-10, "Bypass skips the output cuts");
+    testSettledSmoothing();
     checkFilterOrder();
     checkClipMeter();
 

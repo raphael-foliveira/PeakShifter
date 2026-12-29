@@ -471,7 +471,9 @@ public:
             case Oversampling::x2:  channels2 = {}; break;
             case Oversampling::x4:  channels4 = {}; break;
         }
-        current = settingsFor(values);
+        cachedValues = values;
+        current = targetSettings = settingsFor(values);
+        smoothingPending = false;
         peakReduction = 0.0;
     }
 
@@ -493,23 +495,41 @@ public:
         return settings;
     }
 
-    void advance(const Settings& target)
+    // Block boundaries and automation points may repeat identical values.
+    // Preserve the existing per-sample smoother while settings are moving.
+    void updateTarget(const Values& values)
     {
+        if (cachedValues == values) return;
+        cachedValues = values;
+        targetSettings = settingsFor(values);
+        smoothingPending = true;
+    }
+
+    void advanceTarget()
+    {
+        if (smoothingPending)
+            smoothingPending = advance(targetSettings);
+    }
+
+    bool advance(const Settings& target)
+    {
+        bool pending = false;
         for (unsigned i = 0; i < bands.size(); ++i) {
-            approach(current.pre[i], target.pre[i]);
-            approach(current.cuts[i], target.cuts[i]);
+            pending |= approach(current.pre[i], target.pre[i]);
+            pending |= approach(current.cuts[i], target.cuts[i]);
         }
         updateInverse(current);
-        approach(current.limit, target.limit);
-        approach(current.drive, target.drive);
-        approach(current.trim, target.trim);
-        approach(current.dry, target.dry);
-        approach(current.biasAmount, target.biasAmount);
-        approach(current.kneeWidth, target.kneeWidth);
-        approach(current.cubic, target.cubic);
-        approach(current.tanhWeight, target.tanhWeight);
-        approach(current.highPass, target.highPass);
-        approach(current.lowPass, target.lowPass);
+        pending |= approach(current.limit, target.limit);
+        pending |= approach(current.drive, target.drive);
+        pending |= approach(current.trim, target.trim);
+        pending |= approach(current.dry, target.dry);
+        pending |= approach(current.biasAmount, target.biasAmount);
+        pending |= approach(current.kneeWidth, target.kneeWidth);
+        pending |= approach(current.cubic, target.cubic);
+        pending |= approach(current.tanhWeight, target.tanhWeight);
+        pending |= approach(current.highPass, target.highPass);
+        pending |= approach(current.lowPass, target.lowPass);
+        return pending;
     }
 
     double process(int channel, double input)
@@ -545,12 +565,17 @@ public:
     }
 
 private:
-    void approach(double& value, double target)
+    bool approach(double& value, double target)
     {
         const double difference = target - value;
-        value = std::abs(difference) < 1e-8 ? target : value + smoothing * difference;
+        if (std::abs(difference) < 1e-8) {
+            value = target;
+            return false;
+        }
+        value += smoothing * difference;
+        return true;
     }
-    void approach(Biquad& value, const Biquad& target)
+    bool approach(Biquad& value, const Biquad& target)
     {
         const Biquad difference {target.b0 - value.b0, target.b1 - value.b1, target.b2 - value.b2,
                                  target.a1 - value.a1, target.a2 - value.a2};
@@ -559,17 +584,20 @@ private:
         if (std::max({std::abs(difference.b0), std::abs(difference.b1), std::abs(difference.b2),
                       std::abs(difference.a1), std::abs(difference.a2)}) < 1e-10) {
             value = target;
-            return;
+            return false;
         }
         value.b0 += smoothing * difference.b0;
         value.b1 += smoothing * difference.b1;
         value.b2 += smoothing * difference.b2;
         value.a1 += smoothing * difference.a1;
         value.a2 += smoothing * difference.a2;
+        return true;
     }
     double dcRate = 0.0;
     double rate = 48000.0, smoothing = 0.0, peakReduction = 0.0;
-    Settings current;
+    Settings current, targetSettings;
+    Values cachedValues {};
+    bool smoothingPending = false;
     Oversampling mode = Oversampling::x4;
     unsigned latency = normalLatency, padding = 0;
     std::array<std::array<double, normalLatency>, 2> outputDelay {};

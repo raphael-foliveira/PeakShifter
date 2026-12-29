@@ -281,11 +281,11 @@ private:
         const uint64 inputSilence = data.inputs[0].silenceFlags;
         uint64 outputSilence = (uint64{1} << channels) - 1;
         double inMax = 0, outMax = 0;
-        auto target = engine.settingsFor(values);
+        engine.updateTarget(values);
         for (int i = 0; i < data.numSamples; ++i) {
             if (automation.apply(i, values, parameters))
-                target = engine.settingsFor(values);
-            engine.advance(target);
+                engine.updateTarget(values);
+            engine.advanceTarget();
             for (int ch = 0; ch < channels; ++ch) {
                 const uint64 flag = uint64{1} << ch;
                 const double input = inputSilence & flag ? 0.0 : inputs[ch][i];
