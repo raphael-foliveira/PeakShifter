@@ -81,7 +81,7 @@ static void checkFilterOrder()
         dry.reset(bypassed);
         FilterState inputCut, outputCut;
         std::array<double, 8192> input {};
-        const auto latency = latencyFor(modeFor(mode));
+        const auto latency = reportedLatency(values);
         for (unsigned i = 0; i < input.size(); ++i) {
             input[i] = 0.6 * std::sin(2 * pi * 80 * i / rate) + 0.34 * std::sin(2 * pi * 7000 * i / rate);
             const double emphInput = inputCut.process(input[i], cuts[0]);
@@ -233,8 +233,56 @@ static void testBias()
     }
 }
 
+static void checkLatencyMode()
+{
+    static_assert(zeroLatency == 25, "Preserve released parameter IDs");
+    for (double rate : {44100.0, 48000.0, 96000.0, 192000.0}) {
+        Engine engine, nativeReference;
+        engine.prepare(rate);
+        nativeReference.prepare(rate);
+        for (double os : {0.0, 0.5, 1.0}) {
+            for (double tracking : {0.0, 1.0, 0.0}) {
+                auto values = defaults;
+                values[oversampling] = os;
+                values[zeroLatency] = tracking;
+                const unsigned delay = tracking ? 0 : 40;
+                require(reportedLatency(values) == delay, "Normal is 40 samples; tracking is zero");
+                for (double dry : {0.0, 1.0}) {
+                    values[bypass] = dry;
+                    engine.reset(values);
+                    require(engine.oversamplingMode() == (tracking ? Oversampling::off : modeFor(os)),
+                            "Tracking overrides but preserves selected oversampling");
+                    for (unsigned i = 0; i < 256; ++i) {
+                        require(engine.process(0, i == 0 ? 0.01 : 0.0) == (i == delay ? 0.01 : 0.0),
+                                "Reported delay matches active and bypass impulses");
+                        require(engine.process(1, 0.0) == 0.0, "Latency padding is channel independent");
+                    }
+                }
+                if (tracking) {
+                    values[bypass] = 0;
+                    values[bias] = 0.7;
+                    values[emphasisOn] = 1;
+                    values[bGain] = normalized(bGain, 9);
+                    values[hpFreq] = normalized(hpFreq, 100);
+                    auto reference = values;
+                    reference[oversampling] = 0;
+                    engine.reset(values);
+                    nativeReference.reset(reference);
+                    require(!engine.needsReset(reference), "Changing saved OS while tracking does not reset DSP");
+                    for (int i = 0; i < 1000; ++i) {
+                        const double x = 1.2 * std::sin(2 * pi * 3000 * i / rate);
+                        require(engine.process(0, x) == nativeReference.process(0, x),
+                                "Tracking uses the identical native nonlinear path at every selected OS");
+                    }
+                }
+            }
+        }
+    }
+}
+
 int main()
 {
+    checkLatencyMode();
     testBias();
     for (double mode : {0., 1./3, 2./3, 1.}) {
         for (double width : {0., 0.25, 1.}) {
@@ -245,6 +293,7 @@ int main()
             v[threshold] = normalized(threshold, -8);
             v[output] = normalized(output, -4);
             v[oversampling] = 0;
+            v[zeroLatency] = 1;
             Engine reference;
             reference.prepare(48000);
             reference.reset(v);
@@ -291,9 +340,9 @@ int main()
             driven.reset(values);
             const double factor = dry ? 1.0 : gain(12);
             require(std::abs(driven.meteredInput(0.01) - 0.01 * factor) < 1e-12, "Meter follows drive and bypass");
-            for (unsigned i = 0; i <= latencyFor(modeFor(os)); ++i) {
+            for (unsigned i = 0; i <= reportedLatency(values); ++i) {
                 const auto y = driven.process(0, i == 0 ? 0.01 : 0);
-                const auto expected = i == latencyFor(modeFor(os)) ? 0.01 * factor : 0.0;
+                const auto expected = i == reportedLatency(values) ? 0.01 * factor : 0.0;
                 require(std::abs(y - expected) < 1e-12, "Input gain preserves dry bypass and latency");
             }
             for (int i = 0; i < 1000; ++i) driven.process(0, 0.3);
@@ -339,6 +388,7 @@ int main()
         Engine e;
         e.prepare(48000);
         v[oversampling] = 0;
+        v[zeroLatency] = 1;
         v[threshold] = 1;
         e.reset(v);
         double last = 0;
@@ -397,7 +447,7 @@ int main()
     for (double rate : {44100.0, 48000.0, 96000.0, 192000.0}) {
         for (double factor : {0.0, 0.5, 1.0}) {
             settings[oversampling] = factor;
-            const int latency = static_cast<int>(latencyFor(modeFor(factor)));
+            const int latency = static_cast<int>(reportedLatency(settings));
             for (double bypassValue : {0.0, 1.0}) {
                 settings[bypass] = bypassValue;
                 Engine engine;
@@ -427,6 +477,7 @@ int main()
     engine.prepare(48000);
     auto hardSettings = defaults;
     hardSettings[oversampling] = 0.0;
+    hardSettings[zeroLatency] = 1.0;
     hardSettings[shape] = 1.0;
     engine.reset(hardSettings);
     const double ceiling = gain(plain(threshold, hardSettings[threshold]));
@@ -454,7 +505,7 @@ int main()
                         "The de-emphasis is the inverse of every active section");
         advanced[oversampling] = static_cast<unsigned>(mode) * 0.5;
         engine.reset(advanced);
-        const auto latency = latencyFor(mode);
+        const auto latency = reportedLatency(advanced);
         for (unsigned i = 0; i < 128; ++i)
             require(engine.process(0, i == 0 ? 0.001 : 0.0) == (i == latency ? 0.001 : 0.0),
                     "Two-band mode is transparent below the clip knee");

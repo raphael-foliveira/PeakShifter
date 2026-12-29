@@ -38,9 +38,23 @@ int main(int argc, char** argv)
                 if (passed) {
                     passed = parent.subviews.count == 1 && parent.subviews.firstObject.subviews.count > 0;
                     NSButton* toggle = nil;
-                    for (NSView* child in parent.subviews.firstObject.subviews)
+                    NSButton* tracking = nil;
+                    NSSegmentedControl* os = nil;
+                    for (NSView* child in parent.subviews.firstObject.subviews) {
                         if ([child isKindOfClass:NSButton.class] && ((NSButton*)child).tag == peakshifter::showCurve)
                             toggle = (NSButton*)child;
+                        if ([child isKindOfClass:NSButton.class] && ((NSButton*)child).tag == peakshifter::zeroLatency)
+                            tracking = (NSButton*)child;
+                        if ([child isKindOfClass:NSSegmentedControl.class] && ((NSSegmentedControl*)child).tag == peakshifter::oversampling)
+                            os = (NSSegmentedControl*)child;
+                    }
+                    passed = passed && tracking && os && os.enabled;
+                    [tracking performClick:nil];
+                    passed = passed && controller->getParamNormalized(peakshifter::zeroLatency) == 1.0 &&
+                        controller->getParamNormalized(peakshifter::oversampling) == 1.0 && !os.enabled;
+                    [tracking performClick:nil];
+                    passed = passed && controller->getParamNormalized(peakshifter::zeroLatency) == 0.0 &&
+                        controller->getParamNormalized(peakshifter::oversampling) == 1.0 && os.enabled;
                     [toggle performClick:nil];
                     passed = passed && toggle && controller->getParamNormalized(peakshifter::showCurve) == 1.0;
                     const auto expanded = owned(controller->createView(ViewType::kEditor));

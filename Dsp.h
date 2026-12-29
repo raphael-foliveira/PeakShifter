@@ -9,7 +9,7 @@ namespace peakshifter {
 enum Parameter : unsigned {
     emphasis, threshold, frequency, output, bypass, oversampling, shape,
     eqMode, aType, aGain, aFreq, aQ, bType, bGain, bFreq, bQ,
-    hpOn, hpFreq, lpOn, lpFreq, emphasisOn, inputGain, knee, showCurve, bias, parameterCount
+    hpOn, hpFreq, lpOn, lpFreq, emphasisOn, inputGain, knee, showCurve, bias, zeroLatency, parameterCount
 };
 constexpr double pi = 3.14159265358979323846;
 constexpr double bandGainLimitDb = 24.0;
@@ -19,7 +19,7 @@ inline const std::array<double, parameterCount> defaults {
     6.0 / 18.0, 35.0 / 36.0, 0.5041489057958163, 0.5, 0.0, 1.0, 0.0,
     1.0, 1.0 / 3.0, 0.5, toLog(250, 20, 20000), toLog(std::sqrt(0.5), 0.25, 8),
     1.0, 0.5, toLog(3500, 20, 20000), toLog(std::sqrt(0.5), 0.25, 8),
-    0.0, 0.0, 0.0, 1.0, 0.0, 0.5, 0.25, 0.0, 0.0
+    0.0, 0.0, 0.0, 1.0, 0.0, 0.5, 0.25, 0.0, 0.0, 0.0
 };
 
 inline bool cutEnabled(unsigned id, double value)
@@ -139,6 +139,17 @@ inline double responseDb(const Biquad& section, double rate, double hz)
 }
 
 using Values = std::array<double, parameterCount>;
+constexpr unsigned normalLatency = 40;
+
+inline Oversampling effectiveMode(const Values& values)
+{
+    return values[zeroLatency] >= 0.5 ? Oversampling::off : modeFor(values[oversampling]);
+}
+
+inline unsigned reportedLatency(const Values& values)
+{
+    return values[zeroLatency] >= 0.5 ? 0 : normalLatency;
+}
 
 inline void migrateQuickShelf(Values& values)
 {
@@ -438,7 +449,11 @@ public:
 
     void reset(const Values& values)
     {
-        mode = modeFor(values[oversampling]);
+        mode = effectiveMode(values);
+        latency = reportedLatency(values);
+        padding = latency - latencyFor(mode);
+        outputDelay = {};
+        delayHead = {};
         const int ratio = mode == Oversampling::x4 ? 4 : mode == Oversampling::x2 ? 2 : 1;
         dcRate = -std::expm1(-2.0 * pi * 5.0 / (rate * ratio));
         switch (mode) {
@@ -451,6 +466,10 @@ public:
     }
 
     Oversampling oversamplingMode() const { return mode; }
+    bool needsReset(const Values& values) const
+    {
+        return mode != effectiveMode(values) || latency != reportedLatency(values);
+    }
 
     Settings settingsFor(const Values& values) const
     {
@@ -485,11 +504,22 @@ public:
 
     double process(int channel, double input)
     {
+        double output;
         switch (mode) {
-            case Oversampling::x2: return channels2[channel].process(input, current, fir2, peakReduction);
-            case Oversampling::x4: return channels4[channel].process(input, current, fir4, peakReduction);
-            default: return native[channel].process(input, current, peakReduction);
+            case Oversampling::x2: output = channels2[channel].process(input, current, fir2, peakReduction); break;
+            case Oversampling::x4: output = channels4[channel].process(input, current, fir4, peakReduction); break;
+            default: output = native[channel].process(input, current, peakReduction); break;
         }
+        if (padding == 0)
+            return output;
+        // Pad the entire processed signal (including bypass) to the normal
+        // mode's fixed latency; tracking never touches the delay line.
+        auto& head = delayHead[channel];
+        auto& slot = outputDelay[channel][head];
+        const double delayed = slot;
+        slot = output;
+        head = (head + 1) % padding;
+        return delayed;
     }
 
     double meteredInput(double sample) const
@@ -531,6 +561,9 @@ private:
     double rate = 48000.0, smoothing = 0.0, peakReduction = 0.0;
     Settings current;
     Oversampling mode = Oversampling::x4;
+    unsigned latency = normalLatency, padding = 0;
+    std::array<std::array<double, normalLatency>, 2> outputDelay {};
+    std::array<unsigned, 2> delayHead {};
     using Channel2 = OversampledChannel<2, 20>;
     using Channel4 = OversampledChannel<4, 40>;
     std::array<NativeChannel, 2> native;

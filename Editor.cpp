@@ -36,15 +36,15 @@ ClipLight clipLightFor(double reduction)
     if (reduction >= yellowReduction) return ClipLight::yellow;
     return reduction > 0.0 ? ClipLight::green : ClipLight::off;
 }
-constexpr std::array<unsigned, 20> order {
-    inputGain, threshold, output, bypass, shape, knee, showCurve, oversampling, bias, hpFreq, lpFreq,
+constexpr std::array<unsigned, 21> order {
+    inputGain, threshold, output, bypass, shape, knee, showCurve, zeroLatency, oversampling, bias, hpFreq, lpFreq,
     emphasisOn, aType, aFreq, aGain, aQ, bType, bFreq, bGain, bQ
 };
 constexpr std::array<const wchar_t*, 3> names { L"Input", L"Threshold", L"Output" };
 constexpr std::array<float, 3> knobCenters {116.f, 300.f, 484.f};
 constexpr std::array<const wchar_t*, 4> typeNames {L"Off", L"Low shelf", L"Bell", L"High shelf"};
 constexpr float modeRow = 211, cutTop = 248, responseTop = cutTop + 62;
-constexpr float clipX = 27, clipCell = 53, osX = 397, osCell = 58;
+constexpr float clipX = 27, clipCell = 53, osX = 425, osCell = 49;
 constexpr float powerX = 564, powerY = 36;
 constexpr float plotLeft = 55, plotTop = responseTop + 48, plotWidth = 509, plotHeight = 151;
 constexpr float bandRow = responseTop + 235, controlHeight = 30;
@@ -56,7 +56,7 @@ constexpr CutKnob cutKnobs[] {{bias, 54, L"Bias"}, {hpFreq, 278, L"High-pass"}, 
 bool stepped(unsigned id)
 {
     return id == shape || id == oversampling || id == bypass ||
-           id == aType || id == bType || id == emphasisOn || id == showCurve;
+           id == aType || id == bType || id == emphasisOn || id == showCurve || id == zeroLatency;
 }
 
 struct ControlBox { Parameter id; float x, y, width; };
@@ -314,7 +314,7 @@ private:
                     return 0;
                 SetFocus(hwnd);
                 focused = id;
-                if (id == bypass || id == emphasisOn || id == showCurve) {
+                if (id == bypass || id == emphasisOn || id == showCurve || id == zeroLatency) {
                     if (message == WM_LBUTTONDOWN)
                         edit(id, 1.0 - controller->getParamNormalized(id));
                 } else if (id == aType || id == bType) {
@@ -393,7 +393,7 @@ private:
                     chooseKnee(hwnd);
                     return 0;
                 }
-                if (focused >= 0 && stepped(focused) && (w == VK_SPACE || w == VK_RETURN)) {
+                if (focused >= 0 && enabled(focused) && stepped(focused) && (w == VK_SPACE || w == VK_RETURN)) {
                     if (focused == shape) {
                         edit(shape, clipValue((clipButton(clipIndex(controller->getParamNormalized(shape))) + 1) % 3));
                         return 0;
@@ -485,7 +485,8 @@ private:
                 return shape;
             if (px >= 193 && px <= 280 && enabled(knee)) return knee;
             if (px >= 282 && px <= 348) return showCurve;
-            if (px >= osX && px <= osX + 3 * osCell)
+            if (px >= 350 && px < osX) return zeroLatency;
+            if (px >= osX && px <= osX + 3 * osCell && enabled(oversampling))
                 return oversampling;
         }
         if (py >= 20 && py <= 162) {
@@ -498,6 +499,7 @@ private:
 
     bool enabled(unsigned id) const
     {
+        if (id == oversampling) return controller->getParamNormalized(zeroLatency) < 0.5;
         if (id == knee) return clipButton(clipIndex(controller->getParamNormalized(shape))) == 2;
         if (id >= aType && id <= bQ) {
             if (controller->getParamNormalized(emphasisOn) < 0.5)
@@ -784,7 +786,7 @@ private:
             canvas.DrawLine(&grid, x, plotTop, x, plotTop + plotHeight);
             label(canvas, tick.label, x - 21, plotTop + plotHeight + 1, 42, 18, 10, muted, false, true);
         }
-        const auto filters = emphasisFilters(displayRate, modeFor(displayed[oversampling]), displayed);
+        const auto filters = emphasisFilters(displayRate, effectiveMode(displayed), displayed);
         const auto cuts = cutFilters(displayRate, displayed);
         std::array<PointF, 321> before, after, cutsLine;
         const double maxFraction = std::clamp(toLog(displayRate * 0.5, 20, 20000), 0.0, 1.0);
@@ -869,8 +871,12 @@ private:
                curveVisible ? Color(128, 214, 194) : Color(45, 61, 60),
                curveVisible ? Color(95, 183, 166) : ink, hasFocus && focused == showCurve ? mint : railEdge);
         label(canvas, L"Curve", 282, modeRow, 66, 31, 13, curveVisible ? ink : paper, true, true);
-        label(canvas, L"OS", 350, modeRow, 47, 31, 13, paper, true, true);
-        segmented(canvas, oversampling, modes, 3, osX, osCell, hasFocus, off);
+        const bool tracking = displayed[zeroLatency] >= 0.5;
+        finish(canvas, RectF(350, modeRow, 73, 31), 8,
+               tracking ? Color(128, 214, 194) : Color(45, 61, 60),
+               tracking ? Color(95, 183, 166) : ink, hasFocus && focused == zeroLatency ? mint : railEdge);
+        label(canvas, L"Zero Lat.", 350, modeRow, 73, 31, 12, tracking ? ink : paper, true, true);
+        segmented(canvas, oversampling, modes, 3, osX, osCell, hasFocus && !tracking, off || tracking);
     }
 
     void drawTransfer(Graphics& canvas, bool off) const

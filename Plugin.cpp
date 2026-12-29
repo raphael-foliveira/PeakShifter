@@ -19,6 +19,7 @@ namespace peakshifter {
 const FUID processorId(0x2C771D4E, 0x8BD040DC, 0xA2E09F1F, 0x4A5A8B01);
 const FUID controllerId(0x362FAFF2, 0xDE94494C, 0xB16403C5, 0xDA330A73);
 constexpr std::array<const char*, 3> modeMessages { "PeakShifter.Off", "PeakShifter.2x", "PeakShifter.4x" };
+constexpr std::array<const char*, 2> latencyMessages { "PeakShifter.NormalLatency", "PeakShifter.ZeroLatency" };
 constexpr char curveRateMessage[] = "PeakShifter.CurveSampleRate";
 constexpr char clipMeterRequest[] = "PeakShifter.ClipMeterRequest";
 constexpr char clipMeterResponse[] = "PeakShifter.ClipMeterResponse";
@@ -29,11 +30,11 @@ static bool readState(IBStream* state, Values& values)
         return false;
     IBStreamer stream(state, kLittleEndian);
     int32 version = 0;
-    if (!stream.readInt32(version) || version < 1 || version > 11)
+    if (!stream.readInt32(version) || version < 1 || version > 12)
         return false;
     values = defaults;
     const unsigned count = version == 1 ? oversampling : version == 2 ? eqMode
-        : version < 5 ? emphasisOn : version < 7 ? inputGain : version < 9 ? knee : version < 10 ? showCurve : version < 11 ? bias : parameterCount;
+        : version < 5 ? emphasisOn : version < 7 ? inputGain : version < 9 ? knee : version < 10 ? showCurve : version < 11 ? bias : version < 12 ? zeroLatency : parameterCount;
     for (unsigned i = 0; i < count; ++i) {
         auto& value = values[i];
         if (!stream.readDouble(value) || !std::isfinite(value))
@@ -41,6 +42,11 @@ static bool readState(IBStream* state, Values& values)
         value = std::clamp(value, 0.0, 1.0);
     }
     values[oversampling] = static_cast<unsigned>(modeFor(values[oversampling])) * 0.5;
+    // Preserve tracking sessions saved with oversampling disabled.
+    if (version < 12)
+        values[zeroLatency] = modeFor(values[oversampling]) == Oversampling::off ? 1.0 : 0.0;
+    else
+        values[zeroLatency] = values[zeroLatency] >= 0.5 ? 1.0 : 0.0;
     // Version 7 includes the three-position Cubic preview.
     if (version < 8 && values[shape] == 0.5)
         values[shape] = 1.0 / 3.0;
@@ -97,7 +103,7 @@ public:
 
     uint32 PLUGIN_API getLatencySamples() override
     {
-        return latencyFor(modeFor(parameters[oversampling].load(std::memory_order_relaxed)));
+        return parameters[zeroLatency].load(std::memory_order_relaxed) >= 0.5 ? 0 : normalLatency;
     }
 
     uint32 PLUGIN_API getTailSamples() override
@@ -116,6 +122,12 @@ public:
             for (unsigned i = 0; i < modeMessages.size(); ++i) {
                 if (std::strcmp(message->getMessageID(), modeMessages[i]) == 0) {
                     parameters[oversampling].store(i * 0.5, std::memory_order_relaxed);
+                    return kResultOk;
+                }
+            }
+            for (unsigned i = 0; i < latencyMessages.size(); ++i) {
+                if (std::strcmp(message->getMessageID(), latencyMessages[i]) == 0) {
+                    parameters[zeroLatency].store(i, std::memory_order_relaxed);
                     return kResultOk;
                 }
             }
@@ -170,7 +182,7 @@ public:
             return kInvalidArgument;
         IBStreamer stream(state, kLittleEndian);
         const auto values = snapshot();
-        return stream.writeInt32(11) && stream.writeDoubleArray(values.data(), parameterCount)
+        return stream.writeInt32(12) && stream.writeDoubleArray(values.data(), parameterCount)
             ? kResultOk : kResultFalse;
     }
 
@@ -192,7 +204,7 @@ public:
             return kResultOk;
         }
         automation.apply(0, values, parameters);
-        if (modeFor(values[oversampling]) != engine.oversamplingMode())
+        if (engine.needsReset(values))
             engine.reset(values);
         if (data.symbolicSampleSize == kSample64)
             render(data, data.inputs[0].channelBuffers64, data.outputs[0].channelBuffers64, automation, values);
@@ -232,10 +244,10 @@ private:
                         continue;
                     auto& point = points[id];
                     point.queue = queue;
-                    if (id == oversampling)
+                    if (id == oversampling || id == zeroLatency)
                         point.index = queue->getPointCount() - 1;
                     point.next();
-                    if (id == oversampling)
+                    if (id == oversampling || id == zeroLatency)
                         point.offset = 0;
                     pending |= point.queue != nullptr;
                 }
@@ -254,6 +266,7 @@ private:
                     if (std::isfinite(point.value)) {
                         values[id] = id == oversampling
                             ? static_cast<unsigned>(modeFor(point.value)) * 0.5
+                            : id == zeroLatency ? (point.value >= 0.5 ? 1.0 : 0.0)
                             : std::clamp(point.value, 0.0, 1.0);
                         shared[id].store(values[id], std::memory_order_relaxed);
                         changed = true;
@@ -411,6 +424,7 @@ tresult PLUGIN_API Controller::initialize(FUnknown* context)
     curve->appendString(STR16("On"));
     parameters.addParameter(curve);
     parameters.addParameter(new ControlParameter(STR16("Bias"), bias, STR16("%"), 0, 100));
+    parameters.addParameter(STR16("Zero Latency"), nullptr, 1, defaults[zeroLatency], 0, zeroLatency);
     return kResultOk;
 }
 
@@ -454,7 +468,7 @@ tresult PLUGIN_API Controller::setComponentState(IBStream* state)
     Values values;
     if (!readState(state, values))
         return kResultFalse;
-    const bool latencyChanged = getParamNormalized(oversampling) != values[oversampling];
+    const bool latencyChanged = getParamNormalized(zeroLatency) != values[zeroLatency];
     for (unsigned i = 0; i < parameterCount; ++i)
         EditController::setParamNormalized(i, values[i]);
     if (latencyChanged && componentHandler)
@@ -464,18 +478,18 @@ tresult PLUGIN_API Controller::setComponentState(IBStream* state)
 
 tresult PLUGIN_API Controller::setParamNormalized(ParamID id, ParamValue value)
 {
-    if (id != oversampling)
+    if (id != oversampling && id != zeroLatency)
         return EditController::setParamNormalized(id, value);
     if (!std::isfinite(value))
         return kInvalidArgument;
-    const auto index = static_cast<unsigned>(modeFor(value));
-    const double stepped = index * 0.5;
+    const unsigned index = id == oversampling ? static_cast<unsigned>(modeFor(value)) : (value >= 0.5 ? 1u : 0u);
+    const double stepped = id == oversampling ? index * 0.5 : index;
     const bool changed = getParamNormalized(id) != stepped;
     const auto result = EditController::setParamNormalized(id, stepped);
     if (result == kResultOk && changed) {
         // Update the processor before the host synchronously queries its new latency.
-        sendMessageID(modeMessages[index]);
-        if (componentHandler)
+        sendMessageID(id == oversampling ? modeMessages[index] : latencyMessages[index]);
+        if (id == zeroLatency && componentHandler)
             componentHandler->restartComponent(kLatencyChanged);
     }
     return result;
