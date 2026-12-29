@@ -10,9 +10,11 @@ PeakShifter is a clipper for kick transients and buses. [Download the Windows x6
 - **OS** (oversampling) offers Off, 2×, and 4× with 0, 20, and 40 samples of plug-in latency respectively.
 - **Input** adds up to 24 dB of gain or attenuation before filtering and clipping. **Threshold** sets the internal ceiling, and **Output** adjusts the level sent to the next plug-in.
 - **IN and OUT** show sample peaks in dBFS across both channels, after input gain and after output trim. The readouts hold peaks for 0.8 seconds.
-- The indicator below the main knobs stays dark without clipping and briefly holds the strongest color. It progresses from green to yellow at 1 dB, amber at 3 dB, and red at 6 dB of peak reduction.
+- The indicator below the main knobs stays dark without clipping and briefly holds the strongest color. It progresses from green to yellow at 1 dB, amber at 3 dB, and red at 6 dB of peak reduction inside the clipper.
 - **Emphasis** has two draggable ±24 dB bands and an On/Off toggle that keeps their settings. Each band can be a low shelf, bell, or high shelf. Q (0.25–8.00) controls bell width or shelf resonance. Both bands start at Q 0.71. The dashed curve shows the inverse EQ after clipping.
 - **Filters** has an input high-pass knob to control how much bass drives the clipper and an output low-pass knob to tame generated highs. Turn High-pass fully down or Low-pass fully up to switch it off. The dotted trace shows the enabled cuts’ combined linear response.
+
+**Allow output headroom.** Oversampling filters the change made by clipping and adds it back to a delayed copy of the signal. This preserves quiet audio in the linear part of the knee, but peaks can exceed Threshold even with Bias, Emphasis and both filters off. Check OUT and lower Output as needed. Use a dedicated limiter downstream if you need a guaranteed ceiling. [Sample peak measurements](docs/sample-peaks.md)
 
 The Emphasis graph shows ±30 dB in 6 dB steps. Overlapping bands can extend beyond the display without changing the actual EQ response. Drag a graph point horizontally for frequency and vertically for gain. Hold Ctrl before dragging vertically to adjust Q alone. Add Shift for fine adjustments. Ctrl+double-click a point to reset Q. Each band also has frequency, gain and Q knobs below the graph.
 
