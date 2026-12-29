@@ -199,7 +199,14 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
     curveButton.frame = NSMakeRect(276, 202, 76, 28);
     curveButton.toolTip = @"Show or hide the transfer curve";
     [self registerControl:curveButton forParameter:showCurve];
-    [self addSegments:oversampling names:@[@"Off", @"2×", @"4×"] frame:NSMakeRect(397, 204, 174, 24)];
+    NSButton* trackingButton = [NSButton buttonWithTitle:@"Zero Lat." target:self action:@selector(controlChanged:)];
+    [trackingButton setButtonType:NSButtonTypePushOnPushOff];
+    trackingButton.frame = NSMakeRect(352, 202, 75, 28);
+    trackingButton.toolTip = @"Zero latency: disable oversampling temporarily for tracking";
+    [trackingButton setAccessibilityLabel:@"Zero Latency"];
+    [self registerControl:trackingButton forParameter:zeroLatency];
+    [self addSegments:oversampling names:@[@"Off", @"2×", @"4×"] frame:NSMakeRect(427, 204, 144, 24)];
+    _controls[@(oversampling)].toolTip = @"Oversampling (normal mode)";
     [self addBandKnob:bias label:@"Bias" center:51 tint:color(.61,.93,.83)];
     _controls[@(bias)].frame = NSMakeRect(28, 247, 42, 42);
     _readouts[@(bias)].frame = NSMakeRect(72, 268, 58, 18);
@@ -389,6 +396,7 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
             }
         } else if ([control isKindOfClass:NSSegmentedControl.class]) {
             NSSegmentedControl* seg = (NSSegmentedControl*)control;
+            if (id == oversampling) seg.enabled = values[zeroLatency] < 0.5;
             seg.selectedSegment = id == shape ? clipButton(clipIndex(values[id])) : std::lround(values[id] * (seg.segmentCount - 1));
         } else if ([control isKindOfClass:NSPopUpButton.class]) {
             [(NSPopUpButton*)control selectItemAtIndex:static_cast<NSInteger>(bandType(values[id]))];
@@ -474,7 +482,6 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
     drawMeter(35, @"IN", _inMeter);
     drawMeter(335, @"OUT", _outMeter);
     if (NSMaxY(dirty) < 190) return;
-    caption(@"OS", 364, 209, text);
     if (_curveHeight) drawTransfer(_values, _inMeter.level, _outMeter.level);
     caption(@"Bias", 87, 249 + _curveHeight, text);
     caption(@"Filters", 151, 263 + _curveHeight, text);
@@ -494,7 +501,7 @@ void drawMeter(CGFloat x, NSString* name, const PeakDisplay& meter)
     }
     const bool emph = _values[emphasisOn] >= 0.5;
     const bool hp = cutEnabled(hpFreq, _values[hpFreq]), lp = cutEnabled(lpFreq, _values[lpFreq]);
-    const auto filters = emphasisFilters(_rate, modeFor(_values[oversampling]), _values);
+    const auto filters = emphasisFilters(_rate, effectiveMode(_values), _values);
     const auto cuts = cutFilters(_rate, _values);
     NSBezierPath* pre = [NSBezierPath bezierPath];
     NSBezierPath* post = [NSBezierPath bezierPath];

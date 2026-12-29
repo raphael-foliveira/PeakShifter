@@ -51,9 +51,12 @@ Curve           Toggle the transfer graph. The display setting is saved
                 positive half and amber shows the negative half. Dots
                 predict the response at the same input peak magnitude.
                 OUT shows the measured level, which can exceed 0 dBFS.
-Oversampling    Off (0 samples), 2x (20 samples), or 4x (40 samples).
-                Use Off for tracking and switch modes with playback
-                stopped so the host can update delay compensation.
+Oversampling    Off, 2x, or 4x. Normal mode always adds 40 samples.
+Zero Latency    Temporarily disables oversampling and all added delay
+                for tracking, even in bypass and offline rendering.
+                The selected OS is restored when the switch is off.
+                Toggle with playback stopped for host delay compensation.
+                Older OS Off sessions open with Zero Latency enabled.
 
 Drag knobs vertically. Shift slows dragging or scrolling. Double-click
 a knob to reset it. Arrow keys adjust the selected control.
