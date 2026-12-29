@@ -27,9 +27,11 @@ CONTROLS
 Input          -24 to +24 dB before the high-pass, emphasis and clipping.
                 Starts at 0 dB. Raise Input to drive a fixed threshold.
 
-Threshold      -36 to 0 dBFS. Internal clip ceiling. The default knee begins
-                about 2.5 dB below it. The filters and Output can change
-                the final peak level.
+Threshold      -36 to 0 dBFS. Internal clip level. The default knee begins
+                about 2.5 dB below it. Even with Bias, EQ and cuts off,
+                oversampling can produce higher sample peaks. Check OUT
+                and leave headroom. Use a downstream limiter if you
+                need a guaranteed ceiling.
 Output         -12 to +12 dB. Level trim after processing.
 Bypass          Click the power icon at the top right. Mint means active.
                 Amber means the latency-matched dry signal is playing.
@@ -68,7 +70,7 @@ In bypass, both meters follow the unprocessed signal.
 
 The indicator below the main knobs is dark when the clipper is idle.
 It holds briefly on short hits and progresses from green to yellow at 1 dB,
-amber at 3 dB, and red at 6 dB of peak reduction across either channel.
+amber at 3 dB, and red at 6 dB of peak reduction inside the clipper on either channel.
 
 TWO-BAND EMPHASIS
 
