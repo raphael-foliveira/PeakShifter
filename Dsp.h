@@ -164,6 +164,16 @@ inline void migrateQuickShelf(Values& values)
     values[bQ] = defaults[bQ];
 }
 
+// The 5 Hz bias DC estimate can still be decaying after Bias is automated
+// back to zero. Do not make the host's advertised tail depend on the knob;
+// a host can cache getTailSamples() and stop rendering an instance early.
+inline double tailSeconds(const Values& values)
+{
+    const bool resonant = values[emphasisOn] >= 0.5 &&
+        (bandType(values[aType]) != BandType::off || bandType(values[bType]) != BandType::off);
+    return resonant ? 4.0 : 1.0;
+}
+
 struct EmphasisFilters {
     std::array<Biquad, 2> sections;
     double rate;

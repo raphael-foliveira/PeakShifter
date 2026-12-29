@@ -108,12 +108,7 @@ public:
 
     uint32 PLUGIN_API getTailSamples() override
     {
-        const auto values = snapshot();
-        const bool resonant = values[emphasisOn] >= 0.5 &&
-            (bandType(values[aType]) != BandType::off || bandType(values[bType]) != BandType::off);
-        const double seconds = resonant ? 4.0
-            : (cutEnabled(hpFreq, values[hpFreq]) || cutEnabled(lpFreq, values[lpFreq])) ? 0.3 : 0.05;
-        return getLatencySamples() + static_cast<uint32>(processSetup.sampleRate * seconds);
+        return getLatencySamples() + static_cast<uint32>(std::ceil(processSetup.sampleRate * tailSeconds(snapshot())));
     }
 
     tresult PLUGIN_API notify(IMessage* message) override

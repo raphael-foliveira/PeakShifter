@@ -157,6 +157,49 @@ static void checkShelves()
     }
 }
 
+static void testBiasTail()
+{
+    constexpr int rate = 48000;
+    for (double os : {0.0, 0.5, 1.0}) {
+        for (bool turnBiasOff : {false, true}) {
+            auto v = defaults;
+            v[oversampling] = os;
+            v[shape] = 1.0; // Hard clip.
+            v[bias] = 1.0;
+            Engine e;
+            e.prepare(rate);
+            e.reset(v);
+            // Include any host compensation padding, not just the FIR delay.
+            int latency = 0;
+            while (latency < 128 && e.process(0, latency == 0 ? 0.01 : 0.0) == 0.0)
+                ++latency;
+            require(latency < 128, "Find the delayed impulse before measuring decay");
+            e.reset(v);
+            for (int i = 0; i < rate; ++i)
+                e.process(0, 2.0 * std::sin(2.0 * pi * 997.0 * i / rate));
+
+            // A host might query with Bias already off, but the DSP still has
+            // a nonzero estimate from the preceding audio.
+            if (turnBiasOff) v[bias] = 0.0;
+            const auto target = e.settingsFor(v);
+            const int oldTail = latency + rate / 20;
+            const int tail = latency + int(std::ceil(rate * tailSeconds(v)));
+            require(tail >= rate + latency, "Reserve bias decay even after Bias is switched off");
+            for (int i = 1; i <= tail + 1; ++i) {
+                e.advance(target);
+                const double out = e.process(0, 0.0);
+                if (i == oldTail)
+                    require(std::abs(out) > 0.01, "Bias can still be audible at the old advertised tail");
+                if (i >= tail)
+                    require(std::abs(out) < 1e-7, "Bias decays below -140 dBFS within advertised tail");
+            }
+        }
+    }
+    auto v = defaults;
+    v[emphasisOn] = 1.0;
+    require(tailSeconds(v) == 4.0, "Retain conservative resonant-emphasis tail");
+}
+
 static void testBias()
 {
     require(bias == 24 && defaults[bias] == 0 && plain(bias, 0.5) == 50, "Bias is appended and defaults off");
@@ -324,6 +367,7 @@ int main()
                 "Output trim can push the marker above the viewport");
         require(plot.pixelY(TransferGraph::width) < TransferGraph::top, "No false ceiling at +3");
     }
+    testBiasTail();
     checkShelves();
     require(plain(threshold, defaults[threshold]) == -1.0, "New threshold defaults to -1 dBFS");
     require(defaults[emphasisOn] == 0.0, "New instances start with emphasis off");
