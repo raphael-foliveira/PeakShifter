@@ -5,12 +5,14 @@ with C++. Get Steinberg's VST3 SDK, including its Git submodules.
 
 git clone --recursive --branch v3.8.0_build_66 https://github.com/steinbergmedia/vst3sdk.git
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DVST3_SDK_PATH=./vst3sdk
-cmake --build build --config Release --target PeakShifter PeakShifterDspTests --parallel 1
+cmake --build build --config Release --target PeakShifter PeakShifterDspTests PeakShifterEditorWinTests --parallel 1
 ctest --test-dir build -C Release --output-on-failure
 
 Pass an absolute VST3_SDK_PATH if the SDK is elsewhere. The Release build
 produces a PeakShifter.vst3 bundle under build/VST3/Release. The SDK's
-validator runs during the VST3 build.
+validator runs during the VST3 build. The Windows editor test loads that
+binary in a hidden SDK host. It checks layout, editing, mono and stereo
+meters, saved state, latency and rendered audio without opening a DAW.
 
 The project defaults to embedded MSVC debug information (/Z7). This avoids
 compiler PDB service errors such as C1902 during configuration. If an older

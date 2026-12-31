@@ -93,7 +93,10 @@ public:
         if (nIn != 1 || nOut != 1 || ins[0] != outs[0] ||
             (ins[0] != SpeakerArr::kMono && ins[0] != SpeakerArr::kStereo))
             return kResultFalse;
-        return AudioEffect::setBusArrangements(ins, nIn, outs, nOut);
+        const auto result = AudioEffect::setBusArrangements(ins, nIn, outs, nOut);
+        if (result == kResultOk)
+            meters.mono.store(ins[0] == SpeakerArr::kMono, std::memory_order_relaxed);
+        return result;
     }
 
     tresult PLUGIN_API canProcessSampleSize(int32 size) override
@@ -130,9 +133,13 @@ public:
                 if (auto reply = owned(allocateMessage())) {
                     if (auto* attributes = reply->getAttributes()) {
                         reply->setMessageID(clipMeterResponse);
-                        attributes->setFloat("Reduction", peakReduction.exchange(0.0f, std::memory_order_relaxed));
-                        attributes->setFloat("Input", inputPeak.exchange(0, std::memory_order_relaxed));
-                        attributes->setFloat("Output", outputPeak.exchange(0, std::memory_order_relaxed));
+                        const auto levels = meters.take(peakReduction.exchange(0.0f, std::memory_order_relaxed));
+                        attributes->setFloat("Reduction", levels.reduction);
+                        attributes->setInt("Mono", levels.mono);
+                        for (int ch = 0; ch < 2; ++ch) {
+                            attributes->setFloat(ch ? "InputR" : "InputL", levels.in[ch]);
+                            attributes->setFloat(ch ? "OutputR" : "OutputL", levels.out[ch]);
+                        }
                         return sendMessage(reply);
                     }
                 }
@@ -164,8 +171,7 @@ public:
     tresult PLUGIN_API setProcessing(TBool processing) override
     {
         peakReduction.store(0.0f, std::memory_order_relaxed);
-        inputPeak.store(0, std::memory_order_relaxed);
-        outputPeak.store(0, std::memory_order_relaxed);
+        meters.take(0);
         if (processing)
             engine.reset(snapshot());
         return kResultOk;
@@ -280,7 +286,7 @@ private:
         const int channels = std::min({2, data.inputs[0].numChannels, data.outputs[0].numChannels});
         const uint64 inputSilence = data.inputs[0].silenceFlags;
         uint64 outputSilence = (uint64{1} << channels) - 1;
-        double inMax = 0, outMax = 0;
+        double inMax[2] {}, outMax[2] {};
         engine.updateTarget(values);
         for (int i = 0; i < data.numSamples; ++i) {
             if (automation.apply(i, values, parameters))
@@ -290,8 +296,8 @@ private:
                 const uint64 flag = uint64{1} << ch;
                 const double input = inputSilence & flag ? 0.0 : inputs[ch][i];
                 const auto sample = static_cast<Sample>(engine.process(ch, input));
-                inMax = std::max(inMax, std::abs(engine.meteredInput(input)));
-                outMax = std::max(outMax, std::abs(static_cast<double>(sample)));
+                inMax[ch] = std::max(inMax[ch], std::abs(engine.meteredInput(input)));
+                outMax[ch] = std::max(outMax[ch], std::abs(static_cast<double>(sample)));
                 outputs[ch][i] = sample;
                 if (sample != Sample{})
                     outputSilence &= ~flag;
@@ -304,8 +310,10 @@ private:
             while (peak > pending && !slot.compare_exchange_weak(pending, peak, std::memory_order_relaxed)) {}
         };
         publish(peakReduction, engine.takePeakReduction());
-        publish(inputPeak, inMax);
-        publish(outputPeak, outMax);
+        for (int ch = 0; ch < channels; ++ch) {
+            publish(meters.input[ch], inMax[ch]);
+            publish(meters.output[ch], outMax[ch]);
+        }
         data.outputs[0].silenceFlags = outputSilence;
     }
 
@@ -326,7 +334,7 @@ private:
     Engine engine;
     AtomicValues parameters;
     std::atomic<float> peakReduction {0.0f};
-    std::atomic<float> inputPeak {0}, outputPeak {0};
+    MeterBank meters;
 };
 
 class ControlParameter final : public RangeParameter {
@@ -430,10 +438,15 @@ tresult PLUGIN_API Controller::notify(IMessage* message)
         if (auto* attributes = message->getAttributes()) {
             if (attributes->getFloat("Reduction", peak) == kResultOk && std::isfinite(peak)) {
                 clipReduction.store(static_cast<float>(std::clamp(peak, 0.0, 1.0)), std::memory_order_relaxed);
-                if (attributes->getFloat("Input", peak) == kResultOk && std::isfinite(peak))
-                    inputPeak.store(static_cast<float>(peak), std::memory_order_relaxed);
-                if (attributes->getFloat("Output", peak) == kResultOk && std::isfinite(peak))
-                    outputPeak.store(static_cast<float>(peak), std::memory_order_relaxed);
+                int64 mono = 0;
+                attributes->getInt("Mono", mono);
+                meters.mono.store(mono != 0, std::memory_order_relaxed);
+                for (int ch = 0; ch < 2; ++ch) {
+                    if (attributes->getFloat(ch ? "InputR" : "InputL", peak) == kResultOk && std::isfinite(peak))
+                        meters.input[ch].store(static_cast<float>(peak), std::memory_order_relaxed);
+                    if (attributes->getFloat(ch ? "OutputR" : "OutputL", peak) == kResultOk && std::isfinite(peak))
+                        meters.output[ch].store(static_cast<float>(peak), std::memory_order_relaxed);
+                }
                 return kResultOk;
             }
         }
@@ -453,9 +466,7 @@ tresult PLUGIN_API Controller::notify(IMessage* message)
 MeterReading Controller::pollMeters()
 {
     sendMessageID(clipMeterRequest);
-    return {clipReduction.exchange(0, std::memory_order_relaxed),
-            inputPeak.exchange(0, std::memory_order_relaxed),
-            outputPeak.exchange(0, std::memory_order_relaxed)};
+    return meters.take(clipReduction.exchange(0, std::memory_order_relaxed));
 }
 
 tresult PLUGIN_API Controller::setComponentState(IBStream* state)
@@ -494,8 +505,8 @@ tresult PLUGIN_API Controller::setParamNormalized(ParamID id, ParamValue value)
 
 BEGIN_FACTORY_DEF("DundasDSP", "", "")
 DEF_CLASS2(INLINE_UID_FROM_FUID(peakshifter::processorId), PClassInfo::kManyInstances, kVstAudioEffectClass,
-           "PeakShifter", Vst::kDistributable, "Fx|Distortion", "0.9.1", kVstVersionString,
+           "PeakShifter", Vst::kDistributable, "Fx|Distortion", "0.10.0", kVstVersionString,
            peakshifter::Processor::create)
 DEF_CLASS2(INLINE_UID_FROM_FUID(peakshifter::controllerId), PClassInfo::kManyInstances, kVstComponentControllerClass,
-           "PeakShifter Controller", 0, "", "0.9.1", kVstVersionString, peakshifter::Controller::create)
+           "PeakShifter Controller", 0, "", "0.10.0", kVstVersionString, peakshifter::Controller::create)
 END_FACTORY

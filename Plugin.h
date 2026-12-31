@@ -8,7 +8,30 @@
 
 namespace peakshifter {
 
-struct MeterReading { double reduction, input, output; };
+struct MeterReading {
+    double reduction, input, output;
+    double in[2], out[2];
+    bool mono;
+};
+
+// One peak per channel between UI polls. No messages or allocations in process().
+struct MeterBank {
+    std::atomic<float> input[2] {{0}, {0}}, output[2] {{0}, {0}};
+    std::atomic<bool> mono {false};
+    MeterReading take(double reduction)
+    {
+        MeterReading result {};
+        result.reduction = reduction;
+        result.mono = mono.load(std::memory_order_relaxed);
+        for (int ch = 0; ch < 2; ++ch) {
+            result.in[ch] = input[ch].exchange(0, std::memory_order_relaxed);
+            result.out[ch] = output[ch].exchange(0, std::memory_order_relaxed);
+        }
+        result.input = std::max(result.in[0], result.mono ? 0.0 : result.in[1]);
+        result.output = std::max(result.out[0], result.mono ? 0.0 : result.out[1]);
+        return result;
+    }
+};
 
 // Sample peak in dBFS. Fast attack, 30 dB/s fall, separate held readout.
 struct PeakDisplay {
@@ -43,7 +66,7 @@ public:
 private:
     std::atomic<double> sampleRate {48000.0};
     std::atomic<float> clipReduction {0.0f};
-    std::atomic<float> inputPeak {0}, outputPeak {0};
+    MeterBank meters;
 };
 
 } // namespace peakshifter

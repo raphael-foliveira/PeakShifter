@@ -1,4 +1,4 @@
-PeakShifter 0.9.1 by DundasDSP
+PeakShifter 0.10.0 by DundasDSP
 Windows x64 VST3 audio effect
 
 INSTALL
@@ -54,22 +54,24 @@ Curve           Toggle the transfer graph. The display setting is saved
                 predict the response at the same input peak magnitude.
                 OUT shows the measured level, which can exceed 0 dBFS.
 Oversampling    Off, 2x, or 4x. Normal mode always adds 40 samples.
-Zero Latency    Find this button to the right of Emphasis. It disables
+Zero Latency    Find this button beside Oversampling. It disables
                 oversampling and all added delay for tracking, including
                 in bypass and offline renders.
                 The selected OS is restored when the switch is off.
                 Toggle with playback stopped for host delay compensation.
-                Older OS Off sessions open with Zero Latency enabled.
+                Pre-0.9.0 OS Off sessions open with Zero Latency enabled.
 
 Drag knobs vertically. Shift slows dragging or scrolling. Double-click
 a knob to reset it. Arrow keys adjust the selected control.
 
-IN and OUT show sample peaks in dBFS across both channels. IN follows
+IN and OUT show separate left and right sample peaks in dBFS on stereo
+tracks and a single bar per meter on mono tracks. IN follows
 Input gain before the high-pass. OUT follows the final output trim.
-The bars span -60 to +6 dBFS. Numbers hold peaks for 0.8 seconds.
+The bars span -60 to +6 dBFS. Numbers hold the louder peak for
+0.8 seconds. Red lights above the meters indicate peaks above 0 dBFS.
 In bypass, both meters follow the unprocessed signal.
 
-The indicator below the main knobs is dark when the clipper is idle.
+The indicator beside Threshold is dark when the clipper is idle.
 It holds briefly on short hits and progresses from green to yellow at 1 dB,
 amber at 3 dB, and red at 6 dB of peak reduction inside the clipper on either channel.
 

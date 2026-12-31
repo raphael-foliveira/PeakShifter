@@ -8,22 +8,30 @@
 #include <gdiplus.h>
 #include <cstring>
 #include <cwchar>
+#include <memory>
+#include <string>
 
 using namespace Steinberg;
 using namespace Steinberg::Vst;
 using namespace Gdiplus;
 
-namespace peakshifter {
-namespace {
+namespace peakshifter
+{
+namespace
+{
 
-constexpr int width = 600, height = 618, compactHeight = 366;
+constexpr int width = 864, compactHeight = 432, height = compactHeight + 244;
 constexpr wchar_t windowClass[] = L"PeakShifterEditor_2C771D4E";
 const ViewRect initialRect(0, 0, width, height);
-const Color chassis(32, 42, 42), rail(35, 47, 48), railEdge(74, 88, 87);
-const Color paper(237, 231, 214), ink(37, 52, 51), muted(168, 187, 181);
-const Color accent(1, 103, 90), mint(158, 237, 215), amber(248, 199, 131);
-enum class ClipLight { off, green, yellow, amber, red };
-const Color clipLightColors[] {{33, 46, 44}, {76, 224, 129}, {245, 222, 83}, {255, 163, 75}, {244, 91, 81}};
+enum class ClipLight
+{
+    off,
+    green,
+    yellow,
+    amber,
+    red
+};
+const Color clipLightColors[]{{33, 46, 44}, {76, 224, 129}, {245, 222, 83}, {255, 163, 75}, {244, 91, 81}};
 const double yellowReduction = 1.0 - gain(-1.0);
 const double amberReduction = 1.0 - gain(-3.0);
 const double redReduction = 1.0 - gain(-6.0);
@@ -31,57 +39,72 @@ constexpr ULONGLONG clipLightHoldMs = 160;
 
 ClipLight clipLightFor(double reduction)
 {
-    if (reduction >= redReduction) return ClipLight::red;
-    if (reduction >= amberReduction) return ClipLight::amber;
-    if (reduction >= yellowReduction) return ClipLight::yellow;
+    if (reduction >= redReduction)
+        return ClipLight::red;
+    if (reduction >= amberReduction)
+        return ClipLight::amber;
+    if (reduction >= yellowReduction)
+        return ClipLight::yellow;
     return reduction > 0.0 ? ClipLight::green : ClipLight::off;
 }
-constexpr std::array<unsigned, 21> order {
-    inputGain, threshold, output, bypass, shape, knee, showCurve, bias, hpFreq, lpFreq,
-    emphasisOn, zeroLatency, oversampling, aType, aFreq, aGain, aQ, bType, bFreq, bGain, bQ
-};
-constexpr std::array<const wchar_t*, 3> names { L"Input", L"Threshold", L"Output" };
-constexpr std::array<float, 3> knobCenters {116.f, 300.f, 484.f};
-constexpr std::array<const wchar_t*, 4> typeNames {L"Off", L"Low shelf", L"Bell", L"High shelf"};
-constexpr float modeRow = 207, cutTop = 248, responseTop = cutTop + 62;
-constexpr float clipX = 84, clipCell = 74, kneeX = 346;
-constexpr float osX = 433, osCell = 47;
-constexpr float leftX = 16, leftWidth = 165, rightX = 187, rightWidth = 397;
-constexpr float eqTop = responseTop + 47;
-const RectF curveButton(459, modeRow, 114, 31);
-const RectF trackingButton(196, responseTop + 6, 108, 31);
-constexpr float powerX = 564, powerY = 36;
-constexpr float plotLeft = 55, plotTop = eqTop + 11, plotWidth = 509, plotHeight = 143;
-constexpr float bandRow = responseTop + 235, controlHeight = 30;
-constexpr float eqCenterY = bandRow + 10;
-const RectF emphasisSwitch(113, responseTop + 9, 52, 25);
-struct CutKnob { Parameter id; float x; const wchar_t* name; };
-constexpr CutKnob cutKnobs[] {{bias, 60, L"Bias"}, {hpFreq, 294, L"High-pass"}, {lpFreq, 443, L"Low-pass"}};
 
+constexpr std::array<unsigned, 21> order{oversampling, zeroLatency, bypass, inputGain, threshold, output,     shape,
+                                         knee,         bias,        hpFreq, lpFreq,    showCurve, emphasisOn, aType,
+                                         aFreq,        aGain,       aQ,     bType,     bFreq,     bGain,      bQ};
+constexpr std::array<const wchar_t*, 4> typeNames{L"Off", L"Low shelf", L"Bell", L"High shelf"};
+constexpr float clipX = 106, clipCell = 72, modeRow = 265, osX = 375, osCell = 54;
+constexpr float powerX = 790, powerY = 36;
+constexpr float graphTop = 410, plotLeft = 64, plotTop = graphTop + 17, plotWidth = 633, plotHeight = 126;
+constexpr float bandRow = graphTop + 197;
+constexpr float railMid = 790, barTop = 125;
+const RectF curveButton(568, 254, 152, 68), emphasisSwitch(568, 332, 152, 68), trackingButton(560, 20, 146, 32);
+struct Dial {
+    Parameter id;
+    float x, y, r;
+    const wchar_t* name;
+};
+constexpr Dial dials[]{{inputGain, 133, 162, 49, L"Input"}, {threshold, 368, 162, 49, L"Threshold"},
+                       {output, 603, 162, 49, L"Output"},   {knee, 99, 347, 25, L"Knee"},
+                       {bias, 253, 347, 25, L"Bias"},       {hpFreq, 398, 347, 25, L"High-pass"},
+                       {lpFreq, 506, 347, 25, L"Low-pass"}};
+constexpr float bandX(unsigned i)
+{
+    return 30 + i * 345.f;
+}
+constexpr float bandKnobX(unsigned i, unsigned k)
+{
+    return bandX(i) + 162 + k * 65;
+}
+constexpr auto bandKnobs(unsigned i)
+{
+    const auto b = bands[i];
+    return std::array<Parameter, 3>{b.frequency, b.gain, b.q};
+}
 bool stepped(unsigned id)
 {
-    return id == shape || id == oversampling || id == bypass ||
-           id == aType || id == bType || id == emphasisOn || id == showCurve || id == zeroLatency;
+    return id == shape || id == oversampling || id == bypass || id == aType || id == bType || id == emphasisOn ||
+           id == showCurve || id == zeroLatency;
 }
 
-struct ControlBox { Parameter id; float x, y, width; };
-constexpr std::array<ControlBox, 8> eqBoxes {{
-    {aType, 43, bandRow, 82}, {aFreq, 127, bandRow, 58}, {aGain, 185, bandRow, 60}, {aQ, 245, bandRow, 53},
-    {bType, 323, bandRow, 82}, {bFreq, 407, bandRow, 58}, {bGain, 465, bandRow, 60}, {bQ, 525, bandRow, 53}
-}};
-
-void label(Graphics& canvas, const wchar_t* value, float x, float y, float w, float h,
-           float size, Color color, bool bold = false, bool centered = false,
-           const wchar_t* family = L"Segoe UI")
+const Color back(15, 19, 26), panel(25, 31, 41), field(34, 42, 54), edge(49, 60, 75), white(238, 244, 249),
+    dim(164, 178, 196), muted(110, 128, 149), mint(96, 232, 196), lilac(186, 157, 255), gold(255, 185, 98),
+    ice(119, 191, 252), salmon(255, 130, 126);
+using Str = std::wstring;
+Color fade(Color c, int alpha)
 {
-    Font font(family, size, bold ? FontStyleBold : FontStyleRegular, UnitPixel);
-    SolidBrush brush(color);
-    StringFormat format;
-    format.SetAlignment(centered ? StringAlignmentCenter : StringAlignmentNear);
-    format.SetLineAlignment(StringAlignmentCenter);
-    canvas.DrawString(value, -1, &font, RectF(x, y, w, h), &format, &brush);
+    return Color(BYTE(alpha), c.GetR(), c.GetG(), c.GetB());
 }
-
+Color shade(Color c, float factor)
+{
+    auto channel = [factor](BYTE v) { return BYTE(std::min(255.f, v * factor)); };
+    return Color(channel(c.GetR()), channel(c.GetG()), channel(c.GetB()));
+}
+Str num(double x, int digits = 1)
+{
+    wchar_t buf[40];
+    swprintf_s(buf, L"%.*f", digits, x);
+    return buf;
+}
 void roundedPath(GraphicsPath& path, float x, float y, float w, float h, float r)
 {
     path.AddArc(x, y, r, r, 180.f, 90.f);
@@ -101,91 +124,60 @@ void rounded(Graphics& canvas, float x, float y, float w, float h, float r, Colo
     canvas.DrawPath(&pen, &path);
 }
 
-void finish(Graphics& canvas, RectF box, float radius, Color top, Color bottom, Color edge)
-{
-    GraphicsPath path;
-    roundedPath(path, box.X, box.Y, box.Width, box.Height, radius);
-    LinearGradientBrush fill(box, top, bottom, LinearGradientModeVertical);
-    Pen rim(edge);
-    canvas.FillPath(&fill, &path);
-    canvas.DrawPath(&rim, &path);
-}
-
-PointF radial(float cx, float cy, float radius, double angle)
-{
-    return {cx + radius * static_cast<float>(std::cos(angle)),
-            cy + radius * static_cast<float>(std::sin(angle))};
-}
-
-void knob(Graphics& canvas, float cx, float cy, float value, bool focused, bool bypassed,
-          Color activeTrack = accent)
-{
-    const Color markings(103, 116, 105), rimDark(22, 30, 31);
-    const Color position = bypassed ? markings : activeTrack;
-    const RectF dial(cx - 46, cy - 46, 92, 92);
-    const auto radians = [](double degrees) { return degrees * pi / 180.0; };
-
-    Pen track(Color(157, 164, 146), 1.15f), travel(position, 2.2f);
-    canvas.DrawArc(&track, dial, 135.f, 270.f);
-    if (value > 0.f)
-        canvas.DrawArc(&travel, dial, 135.f, value * 270.f);
-    for (int tick = 0; tick <= 12; ++tick) {
-        const double angle = radians(135.0 + tick * 22.5);
-        const bool major = tick % 3 == 0;
-        Pen mark(tick / 12.f <= value ? position : markings, major ? 1.55f : 0.8f);
-        canvas.DrawLine(&mark, radial(cx, cy, major ? 44.f : 46.f, angle),
-                        radial(cx, cy, major ? 51.f : 49.f, angle));
+struct Art {
+    Graphics& g;
+    void box(float x, float y, float w, float h, Color fill, Color rim, float radius = 12)
+    {
+        rounded(g, x, y, w, h, radius, fill, rim);
     }
-
-    // A fixed light source catches the edge while the ribs and marker rotate.
-    const SolidBrush shadow(Color(52, 24, 36, 35)), shadowCore(Color(79, 24, 31, 30));
-    canvas.FillEllipse(&shadow, cx - 40, cy - 34, 80.f, 80.f);
-    canvas.FillEllipse(&shadowCore, cx - 37, cy - 34, 74.f, 75.f);
-    const RectF skirt(cx - 36, cy - 36, 72, 72);
-    LinearGradientBrush skirtFill(skirt, Color(88, 107, 103), rimDark, 105.f);
-    canvas.FillEllipse(&skirtFill, skirt);
-    const double angle = radians(135.0 + value * 270.f);
-    Pen cut(Color(18, 25, 26), 0.95f), lip(Color(120, 148, 145, 134), 0.75f);
-    for (int rib = 0; rib < 54; ++rib) {
-        const double groove = angle + 2 * pi * rib / 54;
-        canvas.DrawLine(&cut, radial(cx, cy, 31.f, groove), radial(cx, cy, 35.8f, groove));
-        if (std::cos(groove + 2.2) > 0.02)
-            canvas.DrawLine(&lip, radial(cx, cy, 31.4f, groove + 0.024),
-                            radial(cx, cy, 35.5f, groove + 0.024));
+    void text(const Str& t, float x, float y, float w, float h, float size, Color c, bool bold = false,
+              bool center = true)
+    {
+        Font font(L"Segoe UI", size, bold ? FontStyleBold : FontStyleRegular, UnitPixel);
+        SolidBrush brush(c);
+        StringFormat fmt;
+        fmt.SetAlignment(center ? StringAlignmentCenter : StringAlignmentNear);
+        fmt.SetLineAlignment(StringAlignmentCenter);
+        fmt.SetFormatFlags(StringFormatFlagsNoWrap | StringFormatFlagsNoClip);
+        g.DrawString(t.c_str(), -1, &font, RectF(x, y, w, h), &fmt, &brush);
     }
-
-    Pen rim(rimDark, 1.1f), bevel(Color(114, 132, 125), 1.15f);
-    canvas.DrawEllipse(&rim, skirt);
-    const RectF top(cx - 30.5f, cy - 30.5f, 61, 61);
-    LinearGradientBrush cap(top, Color(99, 119, 116), Color(31, 44, 47), 112.f);
-    const Color stops[] {Color(110, 130, 126), Color(64, 83, 83),
-                         Color(43, 62, 64), Color(61, 75, 74)};
-    const REAL stopsAt[] {0.f, 0.34f, 0.8f, 1.f};
-    cap.SetInterpolationColors(stops, stopsAt, 4);
-    canvas.FillEllipse(&cap, top);
-    canvas.DrawEllipse(&rim, top);
-    canvas.DrawArc(&bevel, RectF(cx - 29.5f, cy - 29.5f, 59, 59), 190.f, 155.f);
-    for (int i = 0; i < 5; ++i) {
-        const float radius = 23.5f + i * 1.1f;
-        Pen machined(Color(23 - i * 3, 216, 231, 220), 0.65f);
-        canvas.DrawEllipse(&machined, cx - radius, cy - radius, radius * 2, radius * 2);
+    void line(float x, float y, float u, float v, Color c, float w = 1)
+    {
+        Pen p(c, w);
+        p.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+        g.DrawLine(&p, x, y, u, v);
     }
-    Pen indicatorShadow(Color(190, 16, 24, 25), 5.4f), indicator(bypassed ? paper : mint, 3.1f);
-    indicator.SetStartCap(LineCapRound);
-    indicator.SetEndCap(LineCapRound);
-    indicatorShadow.SetStartCap(LineCapRound);
-    indicatorShadow.SetEndCap(LineCapRound);
-    canvas.DrawLine(&indicatorShadow, radial(cx, cy, 16.f, angle), radial(cx, cy, 28.f, angle));
-    canvas.DrawLine(&indicator, radial(cx, cy, 16.f, angle), radial(cx, cy, 28.f, angle));
-    if (focused) {
-        Pen keyFocus(accent, 1.4f);
-        keyFocus.SetDashStyle(DashStyleDot);
-        canvas.DrawEllipse(&keyFocus, cx - 54, cy - 54, 108.f, 108.f);
+    void dot(float x, float y, float r, Color fill, Color rim, float w = 1)
+    {
+        SolidBrush b(fill);
+        Pen p(rim, w);
+        g.FillEllipse(&b, x - r, y - r, 2 * r, 2 * r);
+        g.DrawEllipse(&p, x - r, y - r, 2 * r, 2 * r);
     }
-}
+    void power(float x, float y, Color c)
+    {
+        Pen p(c, 1.8f);
+        p.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+        g.DrawArc(&p, x - 6.f, y - 5.5f, 12.f, 12.f, -53.f, 286.f);
+        line(x, y - 7, x, y - .5f, c, 1.8f);
+    }
+};
 
+struct StageDisplay {
+    PeakDisplay left, right;
+    double held() const { return std::max(left.held, right.held); }
+    double level() const { return std::max(left.level, right.level); }
+    bool over() const { return held() > 0; }
+    bool update(const double peaks[2], bool mono, double time)
+    {
+        const bool changed = left.update(peaks[0], time);
+        if (mono)
+            right = {};
+        return right.update(mono ? 0 : peaks[1], time) || changed;
+    }
+};
 class Editor final : public CPluginView {
-public:
+  public:
     explicit Editor(Controller* owner) : CPluginView(&initialRect), controller(owner)
     {
         compact = owner->getParamNormalized(emphasisOn) < 0.5;
@@ -207,7 +199,7 @@ public:
                            windowClass, &instance);
         if (!instance)
             return kResultFalse;
-        WNDCLASSW wc {};
+        WNDCLASSW wc{};
         wc.style = CS_DBLCLKS;
         wc.lpfnWndProc = dispatch;
         wc.hInstance = instance;
@@ -218,14 +210,14 @@ public:
         GdiplusStartupInput startup;
         if (GdiplusStartup(&graphicsToken, &startup, nullptr) != Ok)
             return kResultFalse;
-        window = CreateWindowExW(0, windowClass, L"PeakShifter", WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-                                 0, 0, rect.getWidth(), rect.getHeight(), static_cast<HWND>(parent),
-                                 nullptr, instance, this);
+        window =
+            CreateWindowExW(0, windowClass, L"PeakShifter", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 0,
+                            rect.getWidth(), rect.getHeight(), static_cast<HWND>(parent), nullptr, instance, this);
         if (!window) {
             close();
             return kResultFalse;
         }
-        controller->pollMeters();
+        mono = controller->pollMeters().mono;
         inMeter = outMeter = {};
         clipLight = ClipLight::off;
         clipLightHeldUntil = 0;
@@ -249,7 +241,7 @@ public:
         return CPluginView::onSize(size);
     }
 
-private:
+  private:
     static LRESULT CALLBACK dispatch(HWND hwnd, UINT message, WPARAM w, LPARAM l)
     {
         if (message == WM_NCCREATE) {
@@ -299,9 +291,11 @@ private:
                     focused = editQ ? band.q : band.gain;
                     if (message == WM_LBUTTONDBLCLK) {
                         edit(focused, defaults[focused]);
-                    } else if (editQ) {
+                    }
+                    else if (editQ) {
                         beginKnobDrag(hwnd, band.q, mouseY);
-                    } else {
+                    }
+                    else {
                         draggedBand = graphBand;
                         grabX = logicalX(mouseX);
                         grabY = mouseY / verticalScale();
@@ -322,10 +316,12 @@ private:
                 if (id == bypass || id == emphasisOn || id == showCurve || id == zeroLatency) {
                     if (message == WM_LBUTTONDOWN)
                         edit(id, 1.0 - controller->getParamNormalized(id));
-                } else if (id == aType || id == bType) {
+                }
+                else if (id == aType || id == bType) {
                     if (message == WM_LBUTTONDOWN)
                         chooseBandType(hwnd, id);
-                } else if (id == shape || id == oversampling) {
+                }
+                else if (id == shape || id == oversampling) {
                     if (message == WM_LBUTTONDOWN) {
                         const double x = logicalX(mouseX);
                         if (id == oversampling)
@@ -333,9 +329,11 @@ private:
                         else
                             edit(id, clipValue(std::clamp(static_cast<int>((x - clipX) / clipCell), 0, 2)));
                     }
-                } else if (message == WM_LBUTTONDBLCLK) {
+                }
+                else if (message == WM_LBUTTONDBLCLK) {
                     edit(id, defaults[id]);
-                } else {
+                }
+                else {
                     beginKnobDrag(hwnd, id, mouseY);
                 }
                 invalidate();
@@ -349,7 +347,8 @@ private:
                     const bool bell = bandType(controller->getParamNormalized(band.type)) == BandType::bell;
                     setValue(band.frequency, grabFrequency + (x - grabX) * fine / plotWidth);
                     setValue(band.gain, grabGain + (grabY - y) * fine / plotHeight * graphGainScale(bell));
-                } else if (dragging >= 0) {
+                }
+                else if (dragging >= 0) {
                     const int y = GET_Y_LPARAM(l);
                     const double range = (w & MK_SHIFT ? 900.0 : 160.0) * verticalScale();
                     dragValue = std::clamp(dragValue + (lastY - y) / range, 0.0, 1.0);
@@ -372,7 +371,7 @@ private:
                 }
                 break;
             case WM_MOUSEWHEEL: {
-                POINT point { GET_X_LPARAM(l), GET_Y_LPARAM(l) };
+                POINT point{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
                 ScreenToClient(hwnd, &point);
                 const int id = hit(point.x, point.y);
                 if (id >= 0 && !stepped(id)) {
@@ -400,12 +399,14 @@ private:
                 }
                 if (focused >= 0 && enabled(focused) && stepped(focused) && (w == VK_SPACE || w == VK_RETURN)) {
                     if (focused == shape) {
-                        edit(shape, clipValue((clipButton(clipIndex(controller->getParamNormalized(shape))) + 1) % 3));
+                        edit(shape,
+                             clipValue((clipButton(clipIndex(controller->getParamNormalized(shape))) + 1) % 3));
                         return 0;
                     }
                     const int steps = choiceSteps(focused);
-                    const int next = (static_cast<int>(std::lround(controller->getParamNormalized(focused) * steps)) + 1)
-                        % (steps + 1);
+                    const int next =
+                        (static_cast<int>(std::lround(controller->getParamNormalized(focused) * steps)) + 1) %
+                        (steps + 1);
                     edit(focused, next / static_cast<double>(steps));
                     return 0;
                 }
@@ -442,23 +443,27 @@ private:
     {
         const bool collapse = controller->getParamNormalized(emphasisOn) < 0.5;
         const bool show = controller->getParamNormalized(showCurve) >= 0.5;
-        if (compact == collapse && curveVisible == show) return;
+        if (compact == collapse && curveVisible == show)
+            return;
         curveVisible = show;
         if (draggedBand >= 0 || (dragging >= aType && dragging <= bQ)) {
             endDrag();
-            if (GetCapture() == window) ReleaseCapture();
+            if (GetCapture() == window)
+                ReleaseCapture();
         }
-        if (collapse && focused >= aType && focused <= bQ) focused = emphasisOn;
+        if (collapse && focused >= aType && focused <= bQ)
+            focused = emphasisOn;
         compact = collapse;
         ViewRect wanted(0, 0, rect.getWidth(),
-            static_cast<int32>(std::lround(rect.getWidth() * logicalHeight() / double(width))));
-        if (plugFrame) plugFrame->resizeView(this, &wanted);
+                        static_cast<int32>(std::lround(rect.getWidth() * logicalHeight() / double(width))));
+        if (plugFrame)
+            plugFrame->resizeView(this, &wanted);
         invalidate();
     }
 
     double verticalScale() const
     {
-        RECT area {};
+        RECT area{};
         GetClientRect(window, &area);
         return std::min(std::max(1L, area.bottom) / static_cast<double>(logicalHeight()),
                         std::max(1L, area.right) / static_cast<double>(width));
@@ -466,64 +471,64 @@ private:
 
     int hit(int x, int y) const
     {
-        const double px = logicalX(x);
-        double py = y / verticalScale();
-        if (py >= cutTop) {
-            if (py < cutTop + curveHeight()) return -1;
-            py -= curveHeight();
-        }
-        if (std::hypot(px - powerX, py - powerY) <= 16)
+        const float px = float(logicalX(x)), py = float(y / verticalScale());
+        if (std::hypot(px - powerX, py - powerY) <= 22)
             return bypass;
-        if (emphasisSwitch.Contains(static_cast<float>(px), static_cast<float>(py)))
-            return emphasisOn;
-        if (trackingButton.Contains(static_cast<float>(px), static_cast<float>(py)))
+        if (trackingButton.Contains(px, py))
             return zeroLatency;
-        if (py >= trackingButton.Y && py < trackingButton.GetBottom() &&
-            px >= osX && px < osX + 3 * osCell && enabled(oversampling))
+        if (curveButton.Contains(px, py))
+            return showCurve;
+        if (emphasisSwitch.Contains(px, py))
+            return emphasisOn;
+        if (enabled(oversampling) && py >= trackingButton.Y && py < trackingButton.GetBottom() && px >= osX &&
+            px < osX + 3 * osCell)
             return oversampling;
-        for (const auto& cut : cutKnobs)
-            if (std::hypot(px - cut.x, py - (cutTop + 29)) <= 24)
-                return cut.id;
-        for (const auto& box : eqBoxes) {
-            const bool inside = stepped(box.id) ? py >= box.y && py <= box.y + controlHeight
-                                                : py >= eqCenterY - 24 && py <= eqCenterY + 44;
-            if (inside && px >= box.x && px < box.x + box.width)
-                return enabled(box.id) ? static_cast<int>(box.id) : -1;
-        }
-        if (py >= modeRow && py <= modeRow + 31) {
-            if (px >= clipX && px <= clipX + 3 * clipCell)
-                return shape;
-            if (px >= kneeX - 20 && px <= kneeX + 80 && enabled(knee)) return knee;
-            if (curveButton.Contains(static_cast<float>(px), static_cast<float>(py))) return showCurve;
-        }
-        if (py >= 20 && py <= 162) {
-            for (unsigned i = 0; i < knobCenters.size(); ++i)
-                if (std::abs(px - knobCenters[i]) <= 65)
-                    return order[i];
+        if (py >= modeRow && py < modeRow + 26 && px >= clipX && px < clipX + 3 * clipCell)
+            return shape;
+        for (const auto& d : dials)
+            if (enabled(d.id) && std::abs(px - d.x) <= d.r + 22 && std::abs(py - d.y) <= d.r + 24)
+                return d.id;
+        const auto dy = py - curveHeight() - bandRow;
+        if (!compact && dy >= -32 && dy <= 34) {
+            for (unsigned i = 0; i < bands.size(); i++) {
+                if (std::abs(dy) <= 14 && std::abs(px - bandX(i) - 74) <= 50)
+                    return bands[i].type;
+                if (!enabled(bands[i].gain))
+                    continue;
+                for (unsigned k = 0; k < 3; k++)
+                    if (std::abs(px - bandKnobX(i, k)) < 32)
+                        return bandKnobs(i)[k];
+            }
         }
         return -1;
     }
 
     bool enabled(unsigned id) const
     {
-        if (id == oversampling) return controller->getParamNormalized(zeroLatency) < 0.5;
-        if (id == knee) return clipButton(clipIndex(controller->getParamNormalized(shape))) == 2;
+        if (id == oversampling)
+            return controller->getParamNormalized(zeroLatency) < 0.5;
+        if (id == knee)
+            return clipButton(clipIndex(controller->getParamNormalized(shape))) == 2;
         if (id >= aType && id <= bQ) {
             if (controller->getParamNormalized(emphasisOn) < 0.5)
                 return false;
             const auto ids = bands[id >= bType ? 1 : 0];
             const auto type = bandType(controller->getParamNormalized(ids.type));
-            if (id == ids.type) return true;
+            if (id == ids.type)
+                return true;
             return type != BandType::off;
         }
         return true;
     }
 
-    static int choiceSteps(unsigned id) { return id == oversampling ? 2 : id == shape ? 2 : id == aType || id == bType ? 3 : 1; }
+    static int choiceSteps(unsigned id)
+    {
+        return id == oversampling ? 2 : id == shape ? 2 : id == aType || id == bType ? 3 : 1;
+    }
 
     void focusNext(bool reverse)
     {
-        std::array<unsigned, order.size()> nav {};
+        std::array<unsigned, order.size()> nav{};
         unsigned count = 0;
         for (const auto id : order)
             if (enabled(id))
@@ -539,34 +544,37 @@ private:
     void chooseKnee(HWND hwnd)
     {
         HMENU menu = CreatePopupMenu();
-        if (!menu) return;
+        if (!menu)
+            return;
         const double value = controlValue(knee);
         for (int percent : {0, 10, 25, 50, 75, 100}) {
             wchar_t name[32];
             swprintf_s(name, L"%d%%%s", percent, percent == 0 ? L"  Hard" : percent == 25 ? L"  Soft" : L"");
-            AppendMenuW(menu, MF_STRING | (std::abs(value * 100 - percent) < 0.05 ? MF_CHECKED : 0),
-                        percent + 1, name);
+            AppendMenuW(menu, MF_STRING | (std::abs(value * 100 - percent) < 0.05 ? MF_CHECKED : 0), percent + 1,
+                        name);
         }
-        RECT area {};
-        GetClientRect(hwnd, &area);
-        POINT anchor {static_cast<LONG>((kneeX - 20) * area.right / width),
-                      static_cast<LONG>((modeRow + 32) * verticalScale())};
+        POINT anchor{static_cast<LONG>((dials[3].x - 30) * verticalScale()),
+                     static_cast<LONG>((dials[3].y + 25) * verticalScale())};
         ClientToScreen(hwnd, &anchor);
-        const auto result = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY, anchor.x, anchor.y, 0, hwnd, nullptr);
+        const auto result =
+            TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY, anchor.x, anchor.y, 0, hwnd, nullptr);
         DestroyMenu(menu);
-        if (result && enabled(knee)) edit(knee, (result - 1) / 100.0);
+        if (result && enabled(knee))
+            edit(knee, (result - 1) / 100.0);
     }
 
     void chooseBandType(HWND hwnd, unsigned id)
     {
         HMENU menu = CreatePopupMenu();
-        if (!menu) return;
+        if (!menu)
+            return;
         const auto selected = static_cast<unsigned>(bandType(controller->getParamNormalized(id)));
         for (unsigned i = 0; i < typeNames.size(); ++i)
             AppendMenuW(menu, MF_STRING | (i == selected ? MF_CHECKED : MF_UNCHECKED), i + 1, typeNames[i]);
-        POINT cursor {};
+        POINT cursor{};
         GetCursorPos(&cursor);
-        const unsigned result = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY, cursor.x, cursor.y, 0, hwnd, nullptr);
+        const unsigned result =
+            TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY, cursor.x, cursor.y, 0, hwnd, nullptr);
         DestroyMenu(menu);
         if (result > 0 && result <= typeNames.size())
             edit(id, (result - 1) / 3.0);
@@ -578,8 +586,7 @@ private:
         const double frequency = controller->getParamNormalized(ids.frequency);
         const double gain = plain(ids.gain, controller->getParamNormalized(ids.gain));
         const bool bell = bandType(controller->getParamNormalized(ids.type)) == BandType::bell;
-        return {plotLeft + plotWidth * static_cast<float>(frequency),
-                plotY(bell ? gain : gain * 0.5)};
+        return {plotLeft + plotWidth * static_cast<float>(frequency), plotY(bell ? gain : gain * 0.5)};
     }
 
     int hitBand(double x, double y) const
@@ -587,7 +594,8 @@ private:
         int nearest = -1;
         double distance = 13.0;
         for (unsigned i = 0; i < bands.size(); ++i) {
-            if (!enabled(bands[i].gain)) continue;
+            if (!enabled(bands[i].gain))
+                continue;
             const auto p = bandPoint(i);
             const double candidate = std::hypot(x - p.X, y - p.Y);
             if (candidate < distance) {
@@ -604,16 +612,12 @@ private:
         return plotTop + plotHeight * static_cast<float>((plotRangeDb - bounded) / (2 * plotRangeDb));
     }
 
-    double logicalX(int x) const
-    {
-        RECT bounds {};
-        GetClientRect(window, &bounds);
-        return x * static_cast<double>(width) / std::max(1L, bounds.right);
-    }
+    double logicalX(int x) const { return x / verticalScale(); }
 
     double controlValue(int id) const
     {
-        if (id == knee && clipIndex(controller->getParamNormalized(shape)) == 3) return 0.0;
+        if (id == knee && clipIndex(controller->getParamNormalized(shape)) == 3)
+            return 0.0;
         return controller->getParamNormalized(id);
     }
 
@@ -624,7 +628,8 @@ private:
         n = std::clamp(n, 0.0, 1.0);
         controller->setParamNormalized(id, n);
         controller->performEdit(id, n);
-        if (id == emphasisOn || id == showCurve) syncLayout();
+        if (id == emphasisOn || id == showCurve)
+            syncLayout();
         invalidate();
     }
 
@@ -669,14 +674,17 @@ private:
             UnregisterClassW(windowClass, instance);
             instance = nullptr;
         }
+        background.reset();
+        frame.reset();
         if (graphicsToken) {
             GdiplusShutdown(graphicsToken);
             graphicsToken = 0;
         }
     }
 
-    void invalidate() const
+    void invalidate()
     {
+        dirty = true;
         if (window)
             InvalidateRect(window, nullptr, FALSE);
     }
@@ -685,8 +693,12 @@ private:
     {
         const auto now = GetTickCount64();
         const auto levels = controller->pollMeters();
-        const bool inChanged = inMeter.update(levels.input, now * 0.001);
-        const bool outChanged = outMeter.update(levels.output, now * 0.001);
+        if (mono != levels.mono) {
+            mono = levels.mono;
+            invalidate();
+        }
+        const bool inChanged = inMeter.update(levels.in, mono, now * 0.001);
+        const bool outChanged = outMeter.update(levels.out, mono, now * 0.001);
         const auto next = clipLightFor(levels.reduction);
         const auto old = clipLight;
         if (controller->getParamNormalized(bypass) >= 0.5)
@@ -695,425 +707,536 @@ private:
             clipLight = next;
             clipLightHeldUntil = now + clipLightHoldMs;
         }
-        if (clipLight != old || inChanged || outChanged) {
-            RECT strip {};
-            GetClientRect(window, &strip);
-            strip.top = static_cast<LONG>(159 * verticalScale());
-            strip.bottom = static_cast<LONG>((curveVisible ? TransferGraph::bottom + 8 : 196) * verticalScale());
-            InvalidateRect(window, &strip, FALSE);
+
+        // Limit the window blit to the indicators that actually changed.
+        const auto refresh = [&](int x, int y, int right, int bottom) {
+            const auto scale = verticalScale();
+            RECT region{LONG(x * scale), LONG(y * scale), LONG(std::ceil(right * scale)),
+                        LONG(std::ceil(bottom * scale))};
+            InvalidateRect(window, &region, FALSE);
+        };
+        if (clipLight != old)
+            refresh(409, 83, 433, 107);
+        if (inChanged || outChanged) {
+            refresh(730, 82, 850, logicalHeight() - 32);
+            if (curveVisible)
+                refresh(55, 412, 715, 543);
         }
     }
 
-    void drawMeter(Graphics& canvas, float x, const wchar_t* name, const PeakDisplay& meter)
-    {
-        label(canvas, name, x, 166, 30, 22, 11, ink, true, true);
-        x += 34;
-        rounded(canvas, x, 171, 158, 12, 4, Color(31, 48, 48), railEdge);
-        const int count = static_cast<int>(std::ceil(meter.fraction() * 44));
-        for (int i = 0; i < 44; ++i) {
-            const Color tone = i >= 40 ? Color(255, 101, 86) : i >= 36 ? amber : mint;
-            SolidBrush segment(i < count ? tone : Color(60, 79, 77));
-            canvas.FillRectangle(&segment, x + 2 + i * 3.5f, 173.f, 2.6f, 8.f);
-        }
-        wchar_t value[16] = L"—";
-        if (meter.held > -60) swprintf_s(value, L"%+.1f", meter.held);
-        label(canvas, value, x + 160, 166, 47, 22, 12,
-              meter.held > 0 ? Color(161, 43, 35) : ink, true, true, L"Consolas");
-    }
+    float barEnd = 0, panelHeight = 0;
+    bool mono = false, dirty = true;
+    std::unique_ptr<Bitmap> background, frame;
 
-    void drawClipLight(Graphics& canvas, bool off) const
+    bool selected(unsigned id) const { return GetFocus() == window && focused == int(id); }
+    void focus(Art a, unsigned id, RectF box)
     {
-        constexpr float x = width / 2.f, y = 178;
-        const auto state = off ? ClipLight::off : clipLight;
-        const auto color = clipLightColors[static_cast<unsigned>(state)];
-        if (state != ClipLight::off) {
-            SolidBrush glow(Color(65, color.GetR(), color.GetG(), color.GetB()));
-            canvas.FillEllipse(&glow, x - 11, y - 11, 22.f, 22.f);
-        }
-        SolidBrush bezel(ink), led(color);
-        canvas.FillEllipse(&bezel, x - 8, y - 8, 16.f, 16.f);
-        canvas.FillEllipse(&led, x - 6, y - 6, 12.f, 12.f);
+        if (!selected(id))
+            return;
+        Pen ring(dim, 1);
+        ring.SetDashStyle(DashStyleDot);
+        a.g.DrawRectangle(&ring, box.X - 2, box.Y - 2, box.Width + 4, box.Height + 4);
     }
-
-    void segmented(Graphics& canvas, unsigned id, const wchar_t* const* labels, int count,
-                   float x, float y, float cell, bool hasFocus, bool bypassed)
+    float pitch() const { return (barEnd - barTop) / 66; }
+    static float railX(int stage) { return railMid + (stage ? 36 : -36); }
+    void railFace(Art a)
     {
-        constexpr float h = 31;
-        rounded(canvas, x, y, cell * count, h, 9, Color(25, 36, 37),
-                hasFocus && focused == id ? mint : railEdge);
-        const int selected = id == shape ? clipButton(clipIndex(displayed[id])) : static_cast<int>(std::lround(displayed[id] * (count - 1)));
-        for (int i = 0; i < count; ++i) {
-            if (i == selected) {
-                const RectF button(x + i * cell + 3, y + 3, cell - 6, h - 6);
-                finish(canvas, button, 6, bypassed ? Color(95, 104, 101) : Color(128, 214, 194),
-                       bypassed ? Color(70, 83, 80) : Color(95, 183, 166),
-                       bypassed ? railEdge : Color(168, 234, 214));
+        const float floor = barEnd, step = pitch();
+        a.box(730, 80, 120, panelHeight, Color(18, 24, 32), Color(55, 65, 76), 16);
+        a.box(733, 83, 114, panelHeight - 6, Color(12, 15, 19), Color(5, 7, 10), 12);
+        for (int stage : {0, 1}) {
+            const float x = railX(stage);
+            a.text(stage ? L"OUT" : L"IN", x - 17, 88, 34, 20, 12, white, true);
+            for (int ch = 0; ch < (mono ? 1 : 2); ++ch) {
+                const float u = x + (mono ? -6 : ch ? 2 : -14);
+                a.text(mono ? L"M" : ch ? L"R" : L"L", u - 2, floor + 3, 16, 16, 10, dim, true);
+                for (int i = 0; i < 66; ++i) {
+                    SolidBrush off(i < 48 ? Color(43, 26, 27) : i < 60 ? Color(52, 32, 28) : Color(54, 22, 28));
+                    a.g.FillRectangle(&off, u, barTop + (65 - i) * step + 1, 12.f, step - 1.55f);
+                }
             }
-            label(canvas, labels[i], x + i * cell, y, cell, h, 13,
-                  i == selected ? (bypassed ? paper : Color(16, 42, 38)) : muted,
-                  i == selected, true);
+        }
+        a.text(L"dBFS", railMid - 20, floor + 28, 40, 20, 10, dim, true);
+        for (int db = -60; db <= 6; db += 3) {
+            const float y = barTop + (6 - db) * step;
+            const bool major = db % 6 == 0;
+            const Color ink = db >= 0     ? Color(255, 144, 121)
+                              : db >= -12 ? Color(239, 199, 131)
+                                          : Color(174, 184, 193);
+            for (int sign : {-1, 1})
+                a.line(railMid + 20 * sign, y, railMid + (major ? 15 : 18) * sign, y, major ? ink : muted);
+            if (major) {
+                Str sign = db < 0 ? L"−" : db > 0 ? L"+" : L"";
+                a.text(sign + std::to_wstring(std::abs(db)), railMid - 15, y - 9, 30, 18, 11, ink, true);
+            }
         }
     }
-
-    void drawResponse(Graphics& canvas, bool hasFocus, bool off)
+    void stageMeters(Art a, int stage, const StageDisplay& m)
     {
-        constexpr float areaX = 16, areaWidth = 568;
-        const Color graphEdge(76, 104, 99), shadow(152, 126, 91);
-        const Color cutsInk(173, 201, 241);
-        const bool emphasisActive = displayed[emphasisOn] >= 0.5;
+        const float x = railX(stage), step = pitch();
+        auto lamp = [&](float u, float v) {
+            if (m.over())
+                a.dot(u, v, 5, Color(60, 255, 67, 51), Color(35, 255, 67, 51));
+            a.dot(u, v, 2.8f, m.over() ? Color(255, 70, 54) : Color(48, 35, 38),
+                  m.over() ? Color(255, 184, 149) : Color(70, 45, 43));
+        };
+
+        lamp(x + (stage ? -19 : 19), 98);
+        SolidBrush ember(Color(225, 89, 63)), warm(Color(244, 133, 90)), hot(Color(255, 69, 67));
+        SolidBrush shine(Color(75, 255, 242, 199));
+        auto segments = [](double db) { return int(std::ceil(std::clamp(db + 60., 0., 66.))); };
+        for (int ch = 0; ch < (mono ? 1 : 2); ++ch) {
+            const auto& p = ch ? m.right : m.left;
+            const float u = x + (mono ? -6 : ch ? 2 : -14);
+            const int count = segments(p.level);
+            for (int i = 0; i < count; ++i) {
+                const float top = barTop + (65 - i) * step + 1;
+                a.g.FillRectangle(i < 48 ? &ember : i < 60 ? &warm : &hot, u, top, 12.f, step - 1.55f);
+                a.g.FillRectangle(&shine, u, top, 12.f, .9f);
+            }
+            if (p.held > -60 && p.held >= p.level) {
+                SolidBrush mark(p.held > 0 ? Color(255, 122, 96) : Color(255, 221, 176));
+                a.g.FillRectangle(&mark, u, barTop + (66 - segments(p.held)) * step + 1, 12.f, 2.6f);
+            }
+        }
+    }
+    void keyFace(Art a, float x, float y, float w, float h, bool active)
+    {
+        a.box(x, y, w, h, Color(7, 9, 12), Color(5, 7, 10), 8);
+        GraphicsPath face;
+        roundedPath(face, x + 1, y + 1, w - 2, h - 2, 6);
+        LinearGradientBrush fill(PointF(x, y), PointF(x, y + h), active ? Color(85, 65, 45) : Color(54, 60, 70),
+                                 active ? Color(49, 39, 32) : Color(32, 38, 46));
+        a.g.FillPath(&fill, &face);
+        Pen edge(active ? Color(154, 108, 60) : Color(65, 73, 85));
+        a.g.DrawPath(&edge, &face);
+        a.line(x + 4, y + 2, x + w - 4, y + 2, active ? Color(144, 102, 61) : Color(88, 94, 101));
+        a.line(x + 4, y + h - 2, x + w - 4, y + h - 2, active ? Color(154, 108, 60) : Color(21, 23, 27));
+        if (active)
+            a.line(x + w * .36f, y + h - 3, x + w * .64f, y + h - 3, Color(231, 163, 88), 1.6f);
+    }
+    Color keyText(bool active) const { return active ? Color(255, 214, 156) : Color(205, 210, 219); }
+    void dial(Art a, float x, float y, float r, int id, Color tint)
+    {
+        const float angle = float(controlValue(id)) * 270;
+        if (selected(id)) {
+            Pen ring(dim, 1);
+            ring.SetDashStyle(DashStyleDot);
+            a.g.DrawEllipse(&ring, x - r - 6, y - r - 6, r * 2 + 12, r * 2 + 12);
+        }
+        // Each filter's arc grows away from its Off endpoint.
+        const bool bipolar = id == inputGain || id == output || id == aGain || id == bGain;
+        const float start = bipolar ? 135.f : id == lpFreq ? 270.f : 0.f;
+        auto spoke = [&](float deg, float from, float to, Color color, float w) {
+            float dx = float(std::cos((135 + deg) * pi / 180)), dy = float(std::sin((135 + deg) * pi / 180));
+            a.line(x + from * dx, y + from * dy, x + to * dx, y + to * dy, color, w);
+        };
+        auto disc = [&](float radius, Color hi, Color lo) {
+            LinearGradientBrush b(PointF(x - radius * .4f, y - radius), PointF(x + radius * .4f, y + radius), hi,
+                                  lo);
+            a.g.FillEllipse(&b, x - radius, y - radius, radius * 2, radius * 2);
+        };
+        const Color ink(11, 12, 14), ivory(255, 240, 203), porcelain(255, 250, 232);
+        auto arc = [&](float f, float from, float to, Color c, float w) {
+            Pen p(c, w);
+            const float R = f * r;
+            p.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+            if (std::abs(to - from) > .1f)
+                a.g.DrawArc(&p, RectF(x - R, y - R, R * 2, R * 2), 135.f + from, to - from);
+        };
+        auto slot = [&](float from, float to, float w, Color c) {
+            const float rad = (135 + angle) * float(pi / 180.);
+            const float X = cosf(rad) * r, Y = sinf(rad) * r;
+            Pen p(c, w);
+            a.g.DrawLine(&p, x + from * X, y + from * Y, x + to * X, y + to * Y);
+        };
+        a.dot(x, y + r * .10f, r * .90f, Color(142, 0, 0, 0), Color(61, 0, 0, 0), r * .11f);
+        disc(r * .923f, ink, Color(62, 64, 65));
+        disc(r * .895f, Color(9, 9, 11), Color(3, 4, 6));
+        disc(r * .838f, Color(93, 95, 98), Color(22, 23, 25));
+        disc(r * .808f, Color(49, 51, 55), Color(10, 11, 13));
+        disc(.764f * r, Color(113, 115, 117), Color(6, 7, 8));
+        disc(.727f * r, Color(55, 57, 59), Color(24, 25, 27));
+        arc(.655f, 0.f, 359.94f, fade(ink, 110), .85f);
+        arc(.622f, 130.f, 308.f, fade(porcelain, 16), .86f);
+        slot(.164f, .855f, .165f * r, ink);
+        slot(.19f, .84f, .11f * r, ivory);
+        const int ticks = r > 40 ? 12 : 0;
+        if (ticks > 1) {
+            for (int i = 0; i <= ticks; i++)
+                spoke(270.f * i / ticks, r + 1, r + 4, ivory, 1.2f);
+        }
+        else
+            spoke(135, r + 1, r + 3, ivory, 1.1f);
+        arc(.98f, 0, 270, Color(69, 74, 79), 1.6f);
+        arc(.98f, start, angle, tint, r * .035f + 1.32f);
+    }
+    void header(Art a)
+    {
+        for (int i = 0; i < 3; ++i) {
+            float y = 28.f + i * 8;
+            Pen p(i == 1 ? mint : fade(mint, 175), 3.3f);
+            p.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+            a.g.DrawBezier(&p, 21.f, y + 3, 33.f, y - 16, 41.f, y + 14, 55.f, y - 5);
+        }
+        a.text(L"PeakShifter", 65, 7, 140, 33, 22, white, true, false);
+        a.text(L"D U N D A S   D S P", 68, 37, 132, 20, 10, dim, true, false);
+
+        railFace(a);
+        const bool zero = displayed[zeroLatency] >= .5;
+        const bool off = displayed[bypass] >= .5;
+        a.text(L"OVERSAMPLING", 248, 20, 116, 32, 11.5f, zero ? muted : dim, true);
+        for (int i = 0; i < 3; i++) {
+            float x = osX + osCell * i;
+            bool saved = i == int(modeFor(displayed[oversampling])), on = saved && !zero;
+            if (zero && saved)
+                a.box(x, 20, 50, 32, field, muted, 6);
+            else
+                keyFace(a, x, 20, 50, 32, on);
+            a.text(i == 0   ? L"Off"
+                   : i == 1 ? L"2×"
+                            : L"4×",
+                   x, 20, 50, 32, 13, zero ? (saved ? dim : muted) : keyText(on), true);
+        }
+        a.box(560, 20, 146, 32, zero ? fade(mint, 30) : panel, zero ? fade(mint, 150) : edge, 8);
+        a.dot(578, 36, 4, zero ? mint : field, zero ? mint : muted);
+        a.text(L"Zero Latency", 587, 20, 109, 32, 13, zero ? mint : dim, true);
+        a.dot(powerX, powerY, 21, panel, edge);
+        auto save = a.g.Save();
+        a.g.TranslateTransform(powerX, powerY);
+        a.g.ScaleTransform(1.45f, 1.45f);
+        a.power(0, 0, off ? gold : mint);
+        a.g.Restore(save);
+
+        focus(a, oversampling, {osX, 20, 3 * osCell - 4, 32});
+        focus(a, zeroLatency, trackingButton);
+        focus(a, bypass, {powerX - 21, powerY - 21, 42, 42});
+    }
+    void module(Art a, float x, float y, float w, float h, Color c)
+    {
+        a.box(x, y, w, h, panel, edge, 16);
+        a.line(x + 12, y, x + w - 12, y, c, 2);
+    }
+    Str valueText(unsigned id) const
+    {
+        const double n = controlValue(id), val = plain(id, n);
+        switch (id) {
+            case threshold:
+                return num(val) + L" dBFS";
+            case knee:
+                if (!enabled(knee))
+                    return L"—";
+                if (n == 0)
+                    return L"Hard";
+                [[fallthrough]];
+            case bias:
+                return num(val) + L"%";
+            case aQ:
+            case bQ:
+                return L"Q " + num(val, 2);
+            case hpFreq:
+            case lpFreq:
+                if (!cutEnabled(id, n))
+                    return L"Off";
+                [[fallthrough]];
+            case aFreq:
+            case bFreq:
+                return val >= 1000 ? num(val / 1000, 2) + L" kHz" : num(val, 0) + L" Hz";
+            default:
+                return (val > 0 ? L"+" : L"") + num(val) + L" dB";
+        }
+    }
+    void control(Art a, const Dial& d, Color c)
+    {
+        auto [id, x, y, r, label] = d;
+        if (!enabled(id) || displayed[bypass] >= .5)
+            c = muted;
+        a.text(label, x - 74, y - r - 28, 148, 20, r > 40 ? 14 : 12.5f, r > 40 ? white : dim, true);
+        dial(a, x, y, r, id, c);
+        a.text(valueText(id), x - 74, y + r + 5, 148, 20, r > 40 ? 15 : 13, c, true);
+    }
+    void toggle(Art a, bool emphasis)
+    {
+        const auto& box = emphasis ? emphasisSwitch : curveButton;
+        const float y = box.Y;
+        focus(a, emphasis ? emphasisOn : showCurve, box);
+        bool active = emphasis ? !compact : curveVisible;
+        auto accent = emphasis ? mint : gold;
+        a.box(box.X, y, box.Width, box.Height, active ? shade(panel, 1.26f) : panel,
+              active ? fade(accent, 185) : edge, 14);
+        if (emphasis)
+            a.power(588, y + 19, active ? mint : muted);
+        else {
+            Pen p(active ? accent : dim, 1.6f);
+            a.g.DrawBezier(&p, 580.f, y + 25, 592.f, y + 13, 588.f, y + 14, 596.f, y + 14);
+        }
+        a.text(emphasis ? L"Emphasis" : L"Curve", 603, y + 8, 95, 21, 13.5f, active ? white : dim, true, false);
+        float dy = active ? -3 : 3;
+        a.line(694, y + 19 - dy * .5f, 699, y + 19 + dy * .5f, dim, 1.4f);
+        a.line(699, y + 19 + dy * .5f, 704, y + 19 - dy * .5f, dim, 1.4f);
+        a.box(580, y + 34, 128, 24, Color(13, 19, 26), Color(36, 45, 58), 6);
+        a.line(585, y + 46, 703, y + 46, edge);
+
+        // Even when collapsed, preview the saved bands, without changing the processor.
+        auto saved = displayed;
+        saved[emphasisOn] = 1;
+        const auto ef = emphasisFilters(displayRate, effectiveMode(saved), saved);
+        TransferGraph tf(displayed);
+        std::array<PointF, 119> pts;
+        for (int i = 0; i <= 118; ++i) {
+            const double f = i / 118.;
+            double position;
+            if (emphasis) {
+                const double hz = fromLog(f, 20, 20000);
+                const double db = responseDb(ef.sections[0], ef.rate, hz) + responseDb(ef.sections[1], ef.rate, hz);
+                position = .5 + db / (2 * plotRangeDb);
+            }
+            else
+                position = (tf.outputDb(-39 + 42 * f) + 39) / 42;
+            pts[i] = {585.f + i, y + 56 - float(20 * std::clamp(position, 0., 1.))};
+        }
+        Pen line(active ? accent : emphasis ? muted : dim, 1.65f);
+        a.g.DrawLines(&line, pts.data(), int(pts.size()));
+    }
+    static constexpr float transferLeft = 64, transferTop = graphTop + 31, transferWidth = 633, transferHeight = 90;
+    void transfer(Art a)
+    {
+        const auto y = graphTop;
+        module(a, 16, y, 704, 146, gold);
+        a.text(L"Transfer", 30, y + 5, 110, 22, 13, white, true, false);
+        TransferGraph graph(displayed);
+        if (graph.split()) {
+            a.text(L"+  Positive", 132, y + 5, 90, 22, 11.5f, mint, true);
+            a.text(L"−  Negative", 225, y + 5, 90, 22, 11.5f, gold, true);
+        }
+        const float l = transferLeft, t = transferTop, w = transferWidth, h = transferHeight;
+        a.box(l, t, w, h, back, edge, 6);
+        auto X = [=](double db) { return float(l + w * (db + 39) / 42); };
+        auto Y = [=](double db) { return float(t + h * (3 - db) / 42); };
+        for (int db = -36; db <= 0; db += 6) {
+            auto label = std::to_wstring(db);
+            a.line(X(db), t, X(db), t + h, field);
+            a.line(l, Y(db), l + w, Y(db), field);
+            a.text(label, 20, Y(db) - 8, 40, 16, 10.5, dim);
+            a.text(label, X(db) - 18, t + h + 1, 36, 18, 10.5, dim);
+        }
+        Pen ref(muted, 1);
+        ref.SetDashStyle(DashStyleDash);
+        a.g.DrawLine(&ref, l, t + h, l + w, t);
+
+        auto state = a.g.Save();
+        a.g.SetClip(RectF(l, t, w, h));
+        for (bool neg : {true, false}) {
+            if (neg && !graph.split())
+                continue;
+            Pen p(neg ? gold : mint, 2);
+            std::array<PointF, 634> path;
+            for (size_t i = 0; i < path.size(); i++) {
+                const double db = -39 + 42. * i / (path.size() - 1);
+                path[i] = {X(db), Y(graph.outputDb(db, neg))};
+            }
+            a.g.DrawLines(&p, path.data(), int(path.size()));
+        }
+        a.g.Restore(state);
+    }
+    void bandsPanel(Art a)
+    {
+        const float y = graphTop;
+        module(a, 16, y, 704, 234, mint);
+        float l = plotLeft, t = plotTop, w = plotWidth, h = plotHeight;
+        a.box(l, t, w, h, back, edge, 5);
+        auto X = [=](double hz) { return float(l + w * toLog(hz, 20, 20000)); };
+        auto Y = [](double db) { return float(plotTop + plotHeight * (plotRangeDb - db) / (2 * plotRangeDb)); };
+        for (int db = -plotRangeDb; db <= plotRangeDb; db += plotStepDb) {
+            a.line(l, Y(db), l + w, Y(db), db ? field : edge);
+            if (db % 12 == 0 || abs(db) == 30)
+                a.text((db > 0 ? L"+" : L"") + std::to_wstring(db), 20, Y(db) - 8, 40, 16, 10.5f, dim);
+        }
+        for (int hz : {20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000}) {
+            a.line(X(hz), t, X(hz), t + h, field);
+            a.text(hz >= 1000 ? std::to_wstring(hz / 1000) + L"k" : std::to_wstring(hz), X(hz) - 19, t + h + 2, 38,
+                   16, 10.5f, dim);
+        }
+        auto ef = emphasisFilters(displayRate, effectiveMode(displayed), displayed);
+        auto cuts = cutFilters(displayRate, displayed);
         const bool highPass = cutEnabled(hpFreq, displayed[hpFreq]);
         const bool lowPass = cutEnabled(lpFreq, displayed[lpFreq]);
-        const bool showCuts = highPass || lowPass;
-        finish(canvas, RectF(leftX, responseTop, leftWidth, 43), 9, Color(41, 56, 56), Color(29, 43, 45), railEdge);
-        label(canvas, L"Emphasis", 27, responseTop + 6, 86, 31, 15, paper, true);
-        const bool switchLit = emphasisActive && !off;
-        rounded(canvas, emphasisSwitch.X, emphasisSwitch.Y, emphasisSwitch.Width, emphasisSwitch.Height,
-                8, switchLit ? Color(128, 214, 194) : Color(23, 36, 38),
-                hasFocus && focused == emphasisOn ? mint : railEdge);
-        label(canvas, emphasisActive ? L"On" : L"Off", emphasisSwitch.X, emphasisSwitch.Y,
-              emphasisSwitch.Width, emphasisSwitch.Height, 12, switchLit ? ink : paper, true, true);
+        std::array<PointF, 501> pre, inv, cut;
+        for (size_t i = 0; i < pre.size(); ++i) {
+            const double fraction = double(i) / (pre.size() - 1);
+            const float x = l + w * float(fraction);
+            const double hz = fromLog(fraction, 20, 20000);
+            const double db = responseDb(ef.sections[0], ef.rate, hz) + responseDb(ef.sections[1], ef.rate, hz);
+            pre[i] = {x, Y(db)};
+            inv[i] = {x, Y(-db)};
+            const double cutDb = (highPass ? responseDb(cuts[0], displayRate, hz) : 0.0) +
+                                 (lowPass ? responseDb(cuts[1], displayRate, hz) : 0.0);
+            cut[i] = {x, Y(cutDb)};
+        }
+        Pen main(mint, 2.1f), mirror(fade(lilac, 200), 1.4f), hp(ice, 1.5f);
+        mirror.SetDashStyle(DashStyleDash);
+        hp.SetDashStyle(DashStyleDot);
+        auto state = a.g.Save();
+        a.g.SetClip(RectF(l, t, w, h));
+        if (highPass || lowPass)
+            a.g.DrawLines(&hp, cut.data(), int(cut.size()));
+        a.g.DrawLines(&mirror, inv.data(), int(inv.size()));
+        a.g.DrawLines(&main, pre.data(), int(pre.size()));
 
-        if (compact) return;
-        finish(canvas, RectF(areaX, eqTop, areaWidth, height - eqTop - 13),
-               9, Color(41, 56, 56), Color(29, 43, 45), railEdge);
-        const RectF plot(plotLeft, plotTop, plotWidth, plotHeight);
-        SolidBrush gridBack(Color(21, 33, 35));
-        canvas.FillRectangle(&gridBack, plot);
-        Pen grid(Color(48, 67, 69), 1.0f), zero(Color(86, 112, 108), 1.25f);
-        for (int db = -plotRangeDb; db <= plotRangeDb; db += plotStepDb) {
-            const float y = plotY(db);
-            canvas.DrawLine(db == 0 ? &zero : &grid, plotLeft, y, plotLeft + plotWidth, y);
-            wchar_t tick[16] {};
-            if (db == 0) swprintf_s(tick, L"0 dB");
-            else swprintf_s(tick, L"%+d", db);
-            label(canvas, tick, 21, y - 8, 32, 16, 10, muted, false, true);
-        }
-        struct FrequencyTick { double hz; const wchar_t* label; };
-        constexpr FrequencyTick ticks[] {{20,L"20"}, {50,L"50"}, {100,L"100"}, {200,L"200"},
-            {500,L"500"}, {1000,L"1k"}, {2000,L"2k"}, {5000,L"5k"}, {10000,L"10k"}, {20000,L"20k"}};
-        for (const auto& tick : ticks) {
-            const float x = plotLeft + plotWidth * static_cast<float>(toLog(tick.hz, 20, 20000));
-            canvas.DrawLine(&grid, x, plotTop, x, plotTop + plotHeight);
-            label(canvas, tick.label, x - 21, plotTop + plotHeight + 1, 42, 18, 10, muted, false, true);
-        }
-        const auto filters = emphasisFilters(displayRate, effectiveMode(displayed), displayed);
-        const auto cuts = cutFilters(displayRate, displayed);
-        std::array<PointF, 321> before, after, cutsLine;
-        const double maxFraction = std::clamp(toLog(displayRate * 0.5, 20, 20000), 0.0, 1.0);
-        for (unsigned i = 0; i < before.size(); ++i) {
-            const double f = maxFraction * i / static_cast<double>(before.size() - 1);
-            const double hz = fromLog(f, 20, 20000);
-            const float x = plotLeft + plotWidth * static_cast<float>(f);
-            const double db = responseDb(filters.sections[0], filters.rate, hz)
-                            + responseDb(filters.sections[1], filters.rate, hz);
-            before[i] = {x, plotY(db)};
-            after[i] = {x, plotY(-db)};
-            if (showCuts) {
-                const double cutDb = (highPass ? responseDb(cuts[0], displayRate, hz) : 0.0)
-                                   + (lowPass ? responseDb(cuts[1], displayRate, hz) : 0.0);
-                cutsLine[i] = {x, plotY(cutDb)};
-            }
-        }
-        Pen edge(graphEdge);
-        canvas.DrawRectangle(&edge, plot);
-        const auto saved = canvas.Save();
-        canvas.SetClip(plot);
-        if (maxFraction < 1.0) {
-            SolidBrush outside(Color(110, 19, 30, 32));
-            const float graphEnd = plotLeft + plotWidth * static_cast<float>(maxFraction);
-            canvas.FillRectangle(&outside, graphEnd, plotTop, plotLeft + plotWidth - graphEnd, plotHeight);
-        }
-        Pen ghost(Color(51, 221, 165, 104), 6.f), invert(off ? shadow : Color(208, 159, 99), 1.5f);
-        invert.SetDashStyle(DashStyleDash);
-        Pen emphasisPen(off ? muted : mint, 2.15f);
-        Pen cutPen(off ? muted : cutsInk, 1.65f);
-        cutPen.SetDashStyle(DashStyleDot);
-        if (showCuts)
-            canvas.DrawLines(&cutPen, cutsLine.data(), static_cast<INT>(cutsLine.size()));
-        if (emphasisActive) {
-            canvas.DrawLines(&ghost, after.data(), static_cast<INT>(after.size()));
-            canvas.DrawLines(&invert, after.data(), static_cast<INT>(after.size()));
-            canvas.DrawLines(&emphasisPen, before.data(), static_cast<INT>(before.size()));
-        }
-        canvas.Restore(saved);
+        a.g.Restore(state);
         for (unsigned i = 0; i < bands.size(); ++i) {
-            if (!enabled(bands[i].gain)) continue;
-            const auto p = bandPoint(i);
-            const Color node = off ? muted : (i == 0 ? mint : Color(241, 204, 143));
-            const bool selected = draggedBand == static_cast<int>(i) ||
-                (hasFocus && (focused == bands[i].gain || focused == bands[i].frequency || focused == bands[i].q));
-            if (selected) {
-                Pen focus(node, 1.f);
-                canvas.DrawEllipse(&focus, p.X - 11, p.Y - 11, 22.f, 22.f);
+            const auto ids = bands[i];
+            const auto type = bandType(displayed[ids.type]);
+            const Color tint = i ? lilac : mint;
+            const auto letter = i ? L"B" : L"A";
+            if (type != BandType::off) {
+                const auto pt = bandPoint(i);
+                a.dot(pt.X, pt.Y, 10, back, tint, 1.4f);
+                a.text(letter, pt.X - 10, pt.Y - 10, 20, 20, 11.5f, tint, true);
             }
-            SolidBrush fill(node);
-            canvas.FillEllipse(&fill, p.X - 8, p.Y - 8, 16.f, 16.f);
-            label(canvas, i == 0 ? L"A" : L"B", p.X - 8, p.Y - 9, 16, 18, 10, ink, true, true);
-        }
-
-        label(canvas, L"A", 27, bandRow, 19, controlHeight, 13, emphasisActive ? mint : muted, true);
-        label(canvas, L"B", 306, bandRow, 19, controlHeight, 13, emphasisActive ? amber : muted, true);
-        Pen divider(railEdge, 1.f);
-        canvas.DrawLine(&divider, 300.f, eqCenterY - 19, 300.f, eqCenterY + 36);
-        for (const auto& box : eqBoxes)
-            drawEqControl(canvas, box, hasFocus, off, box.id < bType ? mint : amber);
-
-    }
-
-    void drawModes(Graphics& canvas, bool hasFocus, bool off)
-    {
-        const wchar_t* const shapes[] { L"Tanh", L"Cubic", L"Knee" };
-        label(canvas, L"Shape", 27, modeRow, 55, 31, 14, paper, true);
-        segmented(canvas, shape, shapes, 3, clipX, modeRow, clipCell, hasFocus, off);
-        const bool activeKnee = enabled(knee);
-        const double widthValue = controlValue(knee);
-        wchar_t kneeText[24];
-        swprintf_s(kneeText, L"%.1f%%", widthValue * 100);
-        const auto saved = canvas.Save();
-        canvas.TranslateTransform(kneeX, modeRow + 15.f);
-        canvas.ScaleTransform(0.34f, 0.34f);
-        knob(canvas, 0, 0, static_cast<float>(widthValue), hasFocus && focused == knee,
-             off || !activeKnee, mint);
-        canvas.Restore(saved);
-        label(canvas, !activeKnee ? L"—" : widthValue == 0 ? L"Hard" : kneeText,
-              kneeX + 21, modeRow, 59, 31, 13, activeKnee && !off ? mint : muted, true, true);
-        finish(canvas, curveButton, 8,
-               curveVisible ? Color(128, 214, 194) : Color(45, 61, 60),
-               curveVisible ? Color(95, 183, 166) : ink, hasFocus && focused == showCurve ? mint : railEdge);
-        const Color curveInk = curveVisible ? ink : paper;
-        Pen trace(curveInk, 1.6f);
-        trace.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
-        const float x = curveButton.X + 19, y = curveButton.Y + 22;
-        canvas.DrawBezier(&trace, x, y, x + 13, y - 13, x + 10, y - 13, x + 20, y - 13);
-        label(canvas, L"Curve", curveButton.X + 42, modeRow, 55, 31, 13, curveInk, true, true);
-    }
-
-    void drawSampling(Graphics& canvas, bool hasFocus, bool off)
-    {
-        const wchar_t* const modes[] { L"Off", L"2×", L"4×" };
-        const bool tracking = displayed[zeroLatency] >= 0.5;
-        finish(canvas, RectF(rightX, responseTop, rightWidth, 43), 9, Color(41, 56, 56), Color(29, 43, 45), railEdge);
-        finish(canvas, trackingButton, 8,
-               tracking ? Color(128, 214, 194) : Color(45, 61, 60),
-               tracking ? Color(95, 183, 166) : ink, hasFocus && focused == zeroLatency ? mint : railEdge);
-        label(canvas, L"Zero Latency", trackingButton.X, trackingButton.Y, trackingButton.Width, trackingButton.Height,
-              13, tracking ? ink : paper, true, true);
-        label(canvas, L"Oversampling", 312, trackingButton.Y, 114, 31, 13, tracking ? muted : paper, true, true);
-        segmented(canvas, oversampling, modes, 3, osX, trackingButton.Y, osCell, hasFocus && !tracking, off || tracking);
-    }
-
-    void drawTransfer(Graphics& canvas, bool off) const
-    {
-        using Plot = TransferGraph;
-        const Plot plot(displayed);
-        rounded(canvas, 16, 248, 568, Plot::height - 4, 9, Color(21, 33, 35), railEdge);
-        if (plot.split()) {
-            label(canvas, L"Transfer", 27, 250, 68, 20, 12, paper, true);
-            label(canvas, L"+ Positive", 94, 250, 64, 20, 11, mint, true);
-            label(canvas, L"− Negative", 159, 250, 69, 20, 11, amber, true);
-        } else {
-            label(canvas, L"Transfer   /   Output (dBFS)", 27, 250, 220, 20, 12, paper, true);
-        }
-        label(canvas, off ? L"Bypassed" : L"Input (dBFS)  →", 414, 250, 158, 20, 12, off ? amber : mint, true, true);
-        wchar_t reading[32] = L"Live OUT   —";
-        if (outMeter.level > -60) swprintf_s(reading, L"Live OUT  %+.1f dBFS", outMeter.level);
-        label(canvas, reading, 220, 250, 160, 20, 12, outMeter.level > 0 ? amber : muted, true, true);
-        Pen grid(Color(48, 67, 69)), unity(Color(119, 141, 137));
-        unity.SetDashStyle(DashStyleDash);
-        for (int db = -36; db <= Plot::maximum; db += Plot::step) {
-            const float x = static_cast<float>(Plot::x(db)), y = static_cast<float>(Plot::y(db));
-            canvas.DrawLine(&grid, x, float(Plot::top), x, float(Plot::bottom));
-            canvas.DrawLine(&grid, float(Plot::left), y, float(Plot::right), y);
-            wchar_t tick[8];
-            swprintf_s(tick, L"%d", db);
-            label(canvas, tick, 20, y - 7, 33, 14, 10, muted, false, true);
-            label(canvas, tick, x - 17, Plot::bottom + 2, 34, 16, 10, muted, false, true);
-        }
-        canvas.DrawLine(&unity, Plot::left, Plot::bottom, Plot::right, Plot::top);
-        std::array<PointF, Plot::width + 1> points;
-        const auto saved = canvas.Save();
-        canvas.SetClip(RectF(Plot::left, Plot::top, Plot::width, Plot::depth));
-        for (int side = plot.split() ? 1 : 0; side >= 0; --side) {
-            for (int i = 0; i <= Plot::width; ++i)
-                points[i] = PointF(float(Plot::left + i), static_cast<float>(plot.pixelY(i, side != 0)));
-            Pen trace(off || side ? amber : mint, 2.f);
-            canvas.DrawLines(&trace, points.data(), static_cast<int>(points.size()));
-        }
-        canvas.Restore(saved);
-        auto marker = plot.marker(inMeter.level);
-        const auto negative = plot.marker(inMeter.level, true);
-        const bool negativeOnly = plot.split() && !marker.visible && negative.visible;
-        if (negativeOnly) marker = negative;
-        if (marker.visible) {
-            const float x = static_cast<float>(marker.px), y = static_cast<float>(marker.py);
-            Pen guide(amber, 1.f);
-            guide.SetDashStyle(DashStyleDash);
-            canvas.DrawLine(&guide, x, y, x, float(Plot::bottom));
-            if (plot.split() && negative.visible && std::abs(marker.py - negative.py) > 8) {
-                SolidBrush point(negative.outside ? Color(255, 101, 86) : amber);
-                canvas.FillEllipse(&point, x - 3, float(negative.py) - 3, 6.f, 6.f);
+            const float x = bandX(i), cy = bandRow;
+            a.text(letter, x, cy - 10, 20, 20, 13, tint, true);
+            a.box(x + 24, cy - 14, 100, 28, field, edge, 6);
+            a.text(Str(typeNames[unsigned(type)]) + L"   ▾", x + 24, cy - 14, 100, 28, 11.5f, white, true);
+            focus(a, ids.type, {x + 24, cy - 14, 100, 28});
+            for (unsigned k = 0; k < 3; k++) {
+                const float cx = bandKnobX(i, k);
+                const auto id = bandKnobs(i)[k];
+                const auto color = enabled(id) ? tint : muted;
+                dial(a, cx, cy - 5, 17, id, color);
+                a.text(valueText(id), cx - 32, cy + 14, 64, 20, 11, color, true);
             }
-            SolidBrush dot(marker.outside ? Color(255, 101, 86) : plot.split() && !negativeOnly ? mint : amber), rim(ink);
-            canvas.FillEllipse(&rim, x - 6, y - 6, 12.f, 12.f);
-            canvas.FillEllipse(&dot, x - 4, y - 4, 8.f, 8.f);
         }
+        a.line(368, y + 174, 368, y + 222, edge);
+    }
+    void paint(Art a)
+    {
+        header(a);
+        module(a, 16, 80, 704, 164, salmon);
+        for (float x : {250.f, 486.f})
+            a.line(x, 98, x, 226, edge);
+        module(a, 16, 254, 320, 146, gold);
+        a.text(L"Shape", 32, 265, 68, 26, 14, white, true, false);
+        for (int i = 0; i < 3; ++i) {
+            float x = clipX + i * clipCell;
+            const bool on = i == clipButton(clipIndex(displayed[shape]));
+            keyFace(a, x, modeRow, 69, 26, on);
+            a.text(i == 0 ? L"Tanh" : i == 1 ? L"Cubic" : L"Knee", x, modeRow, 69, 26, 12, keyText(on), true);
+        }
+        focus(a, shape, {clipX, modeRow, 3 * clipCell - 3, 26});
+        module(a, 346, 254, 212, 146, ice);
+        a.text(L"Filters", 360, 265, 130, 26, 14, white, true, false);
+        for (const auto& d : dials) {
+            const auto color = d.id == bias                        ? lilac
+                               : d.id == hpFreq || d.id == lpFreq  ? ice
+                               : d.id == threshold || d.id == knee ? salmon
+                                                                   : mint;
+            control(a, d, color);
+        }
+        toggle(a, false);
+        toggle(a, true);
+        if (curveVisible)
+            transfer(a);
+        if (!compact) {
+            const auto saved = a.g.Save();
+            a.g.TranslateTransform(0.f, float(curveHeight()));
+            bandsPanel(a);
+            a.g.Restore(saved);
+        }
+        a.text(compact ? L"Drag to adjust. Shift for fine tuning. Double-click to reset."
+                       : L"Drag a point to adjust frequency and gain. Ctrl + drag for Q. Shift for fine tuning.",
+               17, logicalHeight() - 29, 660, 25, 12, dim, false, false);
+        a.text(L"PeakShifter", 735, logicalHeight() - 28, 116, 24, 11.5, muted, true);
     }
 
-    void drawCuts(Graphics& canvas, bool hasFocus, bool off)
+    void paintLevels(Art a)
     {
-        const float cutCenterY = cutTop + 29;
-        finish(canvas, RectF(leftX, cutTop, leftWidth, 58), 9, Color(46, 60, 59), Color(36, 49, 49), railEdge);
-        finish(canvas, RectF(rightX, cutTop, rightWidth, 58), 9, Color(46, 60, 59), Color(36, 49, 49), railEdge);
-        label(canvas, L"Filters", 201, cutTop, 68, 58, 13, paper, true);
-        for (const auto& cut : cutKnobs) {
-            const double n = displayed[cut.id];
-            const bool active = cut.id == bias || cutEnabled(cut.id, n);
-            const auto savedKnob = canvas.Save();
-            canvas.TranslateTransform(cut.x, cutCenterY);
-            canvas.ScaleTransform(0.42f, 0.42f);
-            knob(canvas, 0, 0, static_cast<float>(n), hasFocus && focused == cut.id, off || !active, mint);
-            canvas.Restore(savedKnob);
-            wchar_t value[24] = L"Off";
-            if (cut.id == bias) {
-                swprintf_s(value, L"%.1f%%", plain(bias, n));
-            } else if (active) {
-                const double hz = plain(cut.id, n);
-                if (hz >= 1000.0) swprintf_s(value, L"%.2f kHz", hz / 1000.0);
-                else swprintf_s(value, L"%.0f Hz", hz);
-            }
-            label(canvas, cut.name, cut.x + 31, cutTop + 9, 92, 20, 13, paper, true);
-            label(canvas, value, cut.x + 31, cutTop + 28, 92, 20, 13, active && !off ? mint : muted);
+        const auto state = displayed[bypass] >= .5 ? ClipLight::off : clipLight;
+        const auto light = clipLightColors[unsigned(state)];
+        if (state != ClipLight::off)
+            a.dot(421, 95, 10, fade(light, 35), fade(light, 30));
+        a.dot(421, 95, 5.4f, light, state == ClipLight::off ? edge : fade(light, 155), 1.7f);
+        for (int i : {0, 1}) {
+            const auto& meter = i ? outMeter : inMeter;
+            stageMeters(a, i, meter);
+            const double peak = meter.held();
+            a.text(peak <= -60 ? L"—" : (peak > 0 ? L"+" : L"") + num(peak), railX(i) - 24, barEnd + 17, 48, 16, 11,
+                   meter.over() ? salmon : white, true);
         }
-    }
-
-    void drawEqControl(Graphics& canvas, const ControlBox& box, bool hasFocus, bool off, Color tint)
-    {
-        const unsigned id = box.id;
-        const bool usable = enabled(id);
-        const bool focusedBox = usable && hasFocus && focused == static_cast<int>(id);
-        if (stepped(id)) {
-            rounded(canvas, box.x, box.y, box.width, controlHeight, 7,
-                    Color(23, 36, 38), focusedBox ? tint : railEdge);
-        } else {
-            const auto saved = canvas.Save();
-            canvas.TranslateTransform(box.x + box.width / 2, eqCenterY);
-            canvas.ScaleTransform(0.42f, 0.42f);
-            knob(canvas, 0, 0, static_cast<float>(displayed[id]), focusedBox, off || !usable, tint);
-            canvas.Restore(saved);
+        if (!curveVisible)
+            return;
+        const auto out = outMeter.level();
+        a.text(out > -60 ? L"Live OUT   " + num(out) + L" dBFS" : L"Live OUT   —", 523, graphTop + 5, 204, 22, 12,
+               dim, true);
+        const TransferGraph graph(displayed);
+        for (bool negative : {true, false}) {
+            if (negative && !graph.split())
+                continue;
+            const auto marker = graph.marker(inMeter.level(), negative);
+            if (!marker.visible)
+                continue;
+            // Map the shared transfer graph coordinates to the Windows plot.
+            const float x =
+                transferLeft + transferWidth * float((marker.px - TransferGraph::left) / TransferGraph::width);
+            const float y =
+                transferTop + transferHeight * float((marker.py - TransferGraph::top) / TransferGraph::depth);
+            a.dot(x, y, 3.4f, marker.outside ? salmon : negative ? gold : mint, back, 1);
         }
-        wchar_t value[32] {};
-        const double amount = plain(id, displayed[id]);
-        if (id == aType || id == bType) {
-            swprintf_s(value, L"%s ▾", typeNames[static_cast<unsigned>(bandType(displayed[id]))]);
-        } else if (id == aQ || id == bQ) {
-            if (usable) swprintf_s(value, L"Q %.2f", amount);
-            else swprintf_s(value, L"Q —");
-        } else if (id == aGain || id == bGain) {
-            swprintf_s(value, L"%+.1f dB", amount);
-        } else if (amount >= 1000.0) {
-            swprintf_s(value, L"%.2fk", amount / 1000.0);
-        } else {
-            swprintf_s(value, L"%.0f Hz", amount);
-        }
-        label(canvas, value, box.x, stepped(id) ? box.y : eqCenterY + 24, box.width,
-              stepped(id) ? controlHeight : 19, stepped(id) ? 12.f : 11.f,
-              usable && !off ? (stepped(id) ? paper : tint) : Color(133, 155, 150), focusedBox, true);
     }
 
     void draw(HDC dc)
     {
-        RECT area {};
+        RECT area{};
         GetClientRect(window, &area);
-        if (area.right <= 0 || area.bottom <= 0)
+        int w = area.right, h = area.bottom;
+        if (w <= 0 || h <= 0)
             return;
-        RECT dirty {};
-        const auto scale = static_cast<float>(verticalScale());
-        const bool metersOnly = GetClipBox(dc, &dirty) == SIMPLEREGION &&
-            dirty.top >= 158 * scale && dirty.bottom <= (curveVisible ? TransferGraph::bottom + 8 : 196) * scale && dirty.bottom > dirty.top;
-        const int top = metersOnly ? dirty.top : 0;
-        const int rows = metersOnly ? dirty.bottom - dirty.top : area.bottom;
-        Bitmap buffer(area.right, rows, PixelFormat32bppPARGB);
-        Graphics canvas(&buffer);
-        canvas.Clear(chassis);
-        canvas.SetSmoothingMode(SmoothingModeAntiAlias);
-        canvas.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
-        canvas.TranslateTransform(0.f, -static_cast<float>(top));
-        canvas.ScaleTransform(area.right / static_cast<float>(width), scale);
-
-        finish(canvas, RectF(7, 7, 586, static_cast<float>(logicalHeight() - 14)), 12, rail, Color(29, 41, 42), Color(17, 25, 26));
-        finish(canvas, RectF(11, 11, 578, 185), 8, Color(247, 241, 222),
-               Color(218, 220, 199), Color(170, 180, 159));
-        drawMeter(canvas, 28, L"IN", inMeter);
-        drawMeter(canvas, 331, L"OUT", outMeter);
-        drawClipLight(canvas, controller->getParamNormalized(bypass) >= 0.5);
-        if (metersOnly) {
-            if (curveVisible) {
-                drawModes(canvas, GetFocus() == window, displayed[bypass] >= 0.5);
-                drawTransfer(canvas, displayed[bypass] >= 0.5);
+        if (!background || background->GetWidth() != UINT(w) || background->GetHeight() != UINT(h)) {
+            background.reset(new Bitmap(w, h, PixelFormat32bppRGB));
+            frame.reset(new Bitmap(w, h, PixelFormat32bppRGB));
+            dirty = true;
+        }
+        for (unsigned id = 0; id < parameterCount; ++id) {
+            const double value = controller->getParamNormalized(id);
+            if (displayed[id] != value) {
+                displayed[id] = value;
+                dirty = true;
             }
-            Graphics target(dc);
-            target.DrawImage(&buffer, 0, top, static_cast<int>(area.right), rows);
-            return;
         }
-        for (unsigned id = 0; id < parameterCount; ++id)
-            displayed[id] = controller->getParamNormalized(id);
-        displayRate = controller->curveSampleRate();
-        Pen lightEdge(Color(126, 255, 252, 232), 1.f), divider(Color(166, 173, 152), 1.f);
-        canvas.DrawLine(&lightEdge, 17.f, 13.f, 583.f, 13.f);
-        for (float x : {208.f, 392.f}) {
-            canvas.DrawLine(&divider, x, 30.f, x, 145.f);
-            canvas.DrawLine(&lightEdge, x + 1, 30.f, x + 1, 145.f);
+        const float scale = float(verticalScale());
+        auto prepare = [scale](Graphics& g) {
+            g.SetSmoothingMode(SmoothingModeAntiAlias);
+            g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
+            g.ScaleTransform(scale, scale);
+        };
+        // Meter ticks reuse the static artwork and frequency responses.
+        if (dirty) {
+            displayRate = controller->curveSampleRate();
+            panelHeight = float(logicalHeight() - 112);
+            barEnd = float(logicalHeight() - 84);
+            Graphics g(background.get());
+            g.Clear(back);
+            prepare(g);
+            paint({g});
+            dirty = false;
         }
-
-        const bool off = displayed[bypass] >= 0.5;
-        const bool hasFocus = GetFocus() == window;
-        for (unsigned i = 0; i < knobCenters.size(); ++i) {
-            const unsigned id = order[i];
-            const float x = knobCenters[i] - 65.f;
-            const auto n = static_cast<float>(displayed[id]);
-            const bool inactive = off || !enabled(id);
-            knob(canvas, x + 65.f, 71.f, n, hasFocus && focused == static_cast<int>(id), inactive);
-            wchar_t value[32] {};
-            const double p = plain(id, n);
-            if (id == threshold)
-                swprintf_s(value, L"%.1f dBFS", p);
-            else
-                swprintf_s(value, L"%+.1f dB", p);
-            finish(canvas, RectF(x + 17, 109, 96, 24), 5, Color(24, 42, 43),
-                   Color(44, 65, 62), Color(111, 125, 111));
-            label(canvas, value, x + 17, 109, 96, 24, 14, inactive ? paper : mint, true, true, L"Consolas");
-            label(canvas, names[i], x, 136, 130, 22, 13, ink, true, true);
+        {
+            Graphics g(frame.get());
+            g.DrawImage(background.get(), 0, 0, w, h);
+            prepare(g);
+            paintLevels({g});
         }
-        drawModes(canvas, hasFocus, off);
-        SolidBrush button(off ? Color(71, 65, 54) : ink);
-        canvas.FillEllipse(&button, powerX - 13, powerY - 13, 26.f, 26.f);
-        Pen power(off ? amber : mint, 2.f);
-        power.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
-        canvas.DrawArc(&power, powerX - 6.5f, powerY - 6.f, 13.f, 13.f, -54.f, 288.f);
-        canvas.DrawLine(&power, powerX, powerY - 7.5f, powerX, powerY - 1.f);
-        if (hasFocus && focused == bypass) {
-            Pen ring(accent, 1.f);
-            canvas.DrawEllipse(&ring, powerX - 15, powerY - 15, 30.f, 30.f);
-        }
-        if (curveVisible) {
-            drawTransfer(canvas, off);
-            canvas.TranslateTransform(0.f, float(curveHeight()));
-        }
-        drawCuts(canvas, hasFocus, off);
-        drawSampling(canvas, hasFocus, off);
-        drawResponse(canvas, hasFocus, off);
         Graphics target(dc);
-        target.DrawImage(&buffer, 0, 0, area.right, area.bottom);
+        target.DrawImage(frame.get(), 0, 0, w, h);
     }
-
     IPtr<Controller> controller;
     bool compact = false, curveVisible = false;
-    PeakDisplay inMeter, outMeter;
+    StageDisplay inMeter, outMeter;
     HMODULE instance = nullptr;
     HWND window = nullptr;
     ULONG_PTR graphicsToken = 0;
-    std::array<double, parameterCount> displayed {};
-    int focused = threshold, dragging = -1, lastY = 0;
+    std::array<double, parameterCount> displayed{};
+    int focused = -1, dragging = -1, lastY = 0;
     double dragValue = 0.0;
     int draggedBand = -1;
     double grabX = 0.0, grabY = 0.0, grabFrequency = 0.0, grabGain = 0.0;
