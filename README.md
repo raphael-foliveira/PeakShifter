@@ -2,12 +2,13 @@
 
 PeakShifter is a clipper for kick transients and buses. [Download the Windows x64 VST3](https://github.com/raphael-foliveira/PeakShifter/releases/latest). New instances open in compact mode with Emphasis off. Enable Emphasis to shape the signal before clipping and apply the inverse EQ afterward.
 
-![Compact view with Emphasis off](docs/peakshifter-compact.png)
+![PeakShifter with Zero Latency and Oversampling beside Emphasis in compact view](docs/peakshifter-compact.png)
 
-- **Clip** selects Tanh for gradual saturation, Cubic for a smooth transition to a flat ceiling, or Knee for an adjustable quadratic transition. Turn the dial next to Knee to adjust the width. Right-click it for presets. At **0%** Knee hard clips. The default **25%** matches the original Soft mode. At **100%** rounding spans zero to twice the threshold amplitude. Tanh and Cubic ignore width. The host retains Hard (legacy) for old automation. Changing its width in the editor switches to Knee.
+- **Shape** selects Tanh for gradual saturation, Cubic for a smooth transition to a flat ceiling, or Knee for an adjustable quadratic transition. Turn the dial next to Knee to adjust the width. Right-click it for presets. At **0%** Knee hard clips. The default **25%** matches the original Soft mode. At **100%** rounding spans zero to twice the threshold amplitude. Tanh and Cubic ignore width. The host retains Hard (legacy) for old automation. Changing its width in the editor switches to Knee.
 - **Bias** makes positive peaks saturate earlier, adding even harmonics when driven. It works in every clip mode and defaults to **0%** for symmetric clipping. At 100%, the positive clipping limit is one third of the negative limit in magnitude. A 5 Hz DC blocker acts only on the added distortion. Try 20–30% on a bus and match the output level before comparing.
 - **Curve** toggles the transfer graph independently of Emphasis. It starts hidden and remembers your choice per instance. The graph plots input level horizontally and output level vertically in dBFS. The dashed diagonal marks unity. The curve includes Input, the clipper and Output. It excludes EQ, filters and oversampling because those depend on surrounding samples. Bypass shows unity. Both axes span −39 to +3 dBFS. With Bias active, mint shows positive peaks and amber shows negative peaks. The markers predict both responses at the same measured input magnitude, before DC removal. They disappear below range and turn red above it. The graph’s OUT readout follows the actual output meter, which can exceed 0 dBFS after trim or filtering.
-- **OS** (oversampling) offers Off, 2×, and 4×. Normal mode always reports and produces 40 samples of latency, even in bypass. **Zero Lat.** temporarily disables oversampling and all added sample delay for tracking, retaining the selected OS for when it is turned off. This also applies during offline rendering.
+- **Zero Latency** sits to the right of Emphasis, below the filters. Click it to track with zero added delay. The [button turns mint and the oversampling controls dim](docs/peakshifter-tracking.png). Click again to restore your oversampling setting. Zero Latency also applies during offline rendering.
+- **Oversampling** offers Off, 2× and 4×. With Zero Latency disabled, all three settings add 40 samples of delay, even in bypass.
 - **Input** adds up to 24 dB of gain or attenuation before filtering and clipping. **Threshold** sets the internal ceiling, and **Output** adjusts the level sent to the next plug-in.
 - **IN and OUT** show sample peaks in dBFS across both channels, after input gain and after output trim. The readouts hold peaks for 0.8 seconds.
 - The indicator below the main knobs stays dark without clipping and briefly holds the strongest color. It progresses from green to yellow at 1 dB, amber at 3 dB, and red at 6 dB of peak reduction inside the clipper.
@@ -20,9 +21,9 @@ The Emphasis graph shows ±30 dB in 6 dB steps. Overlapping bands can extend bey
 
 The power icon at the top right toggles bypass. Mint means active and amber means bypassed. Switch Emphasis off to hide the graph and band controls. The filters above Emphasis stay in place. Hosts that support plug-in resize requests also shrink the editor window.
 
-![PeakShifter with input and output peak meters and the emphasis graph open](docs/peakshifter-meters.png)
+![PeakShifter with Curve and Emphasis expanded](docs/peakshifter-meters.png)
 
-New instances default to Knee at 25% with a −1 dBFS threshold, 4× oversampling, unity input gain and both band gains at 0 dB. For tracking, enable Zero Lat. with the transport stopped so the host can update delay compensation. Existing sessions with OS Off open in Zero Latency mode; existing 2× sessions now use 40 instead of 20 samples of delay, with host compensation.
+New instances default to Knee at 25% with a −1 dBFS threshold, 4× oversampling, unity input gain and both band gains at 0 dB. For tracking, enable Zero Latency with the transport stopped so the host can update delay compensation. Existing sessions with OS Off open in Zero Latency mode; existing 2× sessions now use 40 instead of 20 samples of delay, with host compensation.
 
 When upgrading from an earlier name, move the previous bundle out of your DAW’s scan paths before installing. Both versions share the same VST3 IDs.
 

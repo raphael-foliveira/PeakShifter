@@ -37,21 +37,26 @@ ClipLight clipLightFor(double reduction)
     return reduction > 0.0 ? ClipLight::green : ClipLight::off;
 }
 constexpr std::array<unsigned, 21> order {
-    inputGain, threshold, output, bypass, shape, knee, showCurve, zeroLatency, oversampling, bias, hpFreq, lpFreq,
-    emphasisOn, aType, aFreq, aGain, aQ, bType, bFreq, bGain, bQ
+    inputGain, threshold, output, bypass, shape, knee, showCurve, bias, hpFreq, lpFreq,
+    emphasisOn, zeroLatency, oversampling, aType, aFreq, aGain, aQ, bType, bFreq, bGain, bQ
 };
 constexpr std::array<const wchar_t*, 3> names { L"Input", L"Threshold", L"Output" };
 constexpr std::array<float, 3> knobCenters {116.f, 300.f, 484.f};
 constexpr std::array<const wchar_t*, 4> typeNames {L"Off", L"Low shelf", L"Bell", L"High shelf"};
-constexpr float modeRow = 211, cutTop = 248, responseTop = cutTop + 62;
-constexpr float clipX = 27, clipCell = 53, osX = 425, osCell = 49;
+constexpr float modeRow = 207, cutTop = 248, responseTop = cutTop + 62;
+constexpr float clipX = 84, clipCell = 74, kneeX = 346;
+constexpr float osX = 433, osCell = 47;
+constexpr float leftX = 16, leftWidth = 165, rightX = 187, rightWidth = 397;
+constexpr float eqTop = responseTop + 47;
+const RectF curveButton(459, modeRow, 114, 31);
+const RectF trackingButton(196, responseTop + 6, 108, 31);
 constexpr float powerX = 564, powerY = 36;
-constexpr float plotLeft = 55, plotTop = responseTop + 48, plotWidth = 509, plotHeight = 151;
+constexpr float plotLeft = 55, plotTop = eqTop + 11, plotWidth = 509, plotHeight = 143;
 constexpr float bandRow = responseTop + 235, controlHeight = 30;
 constexpr float eqCenterY = bandRow + 10;
 const RectF emphasisSwitch(113, responseTop + 9, 52, 25);
 struct CutKnob { Parameter id; float x; const wchar_t* name; };
-constexpr CutKnob cutKnobs[] {{bias, 54, L"Bias"}, {hpFreq, 278, L"High-pass"}, {lpFreq, 438, L"Low-pass"}};
+constexpr CutKnob cutKnobs[] {{bias, 60, L"Bias"}, {hpFreq, 294, L"High-pass"}, {lpFreq, 443, L"Low-pass"}};
 
 bool stepped(unsigned id)
 {
@@ -471,6 +476,11 @@ private:
             return bypass;
         if (emphasisSwitch.Contains(static_cast<float>(px), static_cast<float>(py)))
             return emphasisOn;
+        if (trackingButton.Contains(static_cast<float>(px), static_cast<float>(py)))
+            return zeroLatency;
+        if (py >= trackingButton.Y && py < trackingButton.GetBottom() &&
+            px >= osX && px < osX + 3 * osCell && enabled(oversampling))
+            return oversampling;
         for (const auto& cut : cutKnobs)
             if (std::hypot(px - cut.x, py - (cutTop + 29)) <= 24)
                 return cut.id;
@@ -483,11 +493,8 @@ private:
         if (py >= modeRow && py <= modeRow + 31) {
             if (px >= clipX && px <= clipX + 3 * clipCell)
                 return shape;
-            if (px >= 193 && px <= 280 && enabled(knee)) return knee;
-            if (px >= 282 && px <= 348) return showCurve;
-            if (px >= 350 && px < osX) return zeroLatency;
-            if (px >= osX && px <= osX + 3 * osCell && enabled(oversampling))
-                return oversampling;
+            if (px >= kneeX - 20 && px <= kneeX + 80 && enabled(knee)) return knee;
+            if (curveButton.Contains(static_cast<float>(px), static_cast<float>(py))) return showCurve;
         }
         if (py >= 20 && py <= 162) {
             for (unsigned i = 0; i < knobCenters.size(); ++i)
@@ -542,7 +549,8 @@ private:
         }
         RECT area {};
         GetClientRect(hwnd, &area);
-        POINT anchor {193 * area.right / width, static_cast<LONG>((modeRow + 32) * verticalScale())};
+        POINT anchor {static_cast<LONG>((kneeX - 20) * area.right / width),
+                      static_cast<LONG>((modeRow + 32) * verticalScale())};
         ClientToScreen(hwnd, &anchor);
         const auto result = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY, anchor.x, anchor.y, 0, hwnd, nullptr);
         DestroyMenu(menu);
@@ -728,9 +736,9 @@ private:
     }
 
     void segmented(Graphics& canvas, unsigned id, const wchar_t* const* labels, int count,
-                   float x, float cell, bool hasFocus, bool bypassed)
+                   float x, float y, float cell, bool hasFocus, bool bypassed)
     {
-        constexpr float y = modeRow, h = 31;
+        constexpr float h = 31;
         rounded(canvas, x, y, cell * count, h, 9, Color(25, 36, 37),
                 hasFocus && focused == id ? mint : railEdge);
         const int selected = id == shape ? clipButton(clipIndex(displayed[id])) : static_cast<int>(std::lround(displayed[id] * (count - 1)));
@@ -756,7 +764,7 @@ private:
         const bool highPass = cutEnabled(hpFreq, displayed[hpFreq]);
         const bool lowPass = cutEnabled(lpFreq, displayed[lpFreq]);
         const bool showCuts = highPass || lowPass;
-        finish(canvas, RectF(areaX, responseTop, areaWidth, logicalHeight() - curveHeight() - responseTop - 13), 9, Color(41, 56, 56), Color(29, 43, 45), railEdge);
+        finish(canvas, RectF(leftX, responseTop, leftWidth, 43), 9, Color(41, 56, 56), Color(29, 43, 45), railEdge);
         label(canvas, L"Emphasis", 27, responseTop + 6, 86, 31, 15, paper, true);
         const bool switchLit = emphasisActive && !off;
         rounded(canvas, emphasisSwitch.X, emphasisSwitch.Y, emphasisSwitch.Width, emphasisSwitch.Height,
@@ -766,6 +774,8 @@ private:
               emphasisSwitch.Width, emphasisSwitch.Height, 12, switchLit ? ink : paper, true, true);
 
         if (compact) return;
+        finish(canvas, RectF(areaX, eqTop, areaWidth, height - eqTop - 13),
+               9, Color(41, 56, 56), Color(29, 43, 45), railEdge);
         const RectF plot(plotLeft, plotTop, plotWidth, plotHeight);
         SolidBrush gridBack(Color(21, 33, 35));
         canvas.FillRectangle(&gridBack, plot);
@@ -853,30 +863,43 @@ private:
     void drawModes(Graphics& canvas, bool hasFocus, bool off)
     {
         const wchar_t* const shapes[] { L"Tanh", L"Cubic", L"Knee" };
-        const wchar_t* const modes[] { L"Off", L"2×", L"4×" };
-        segmented(canvas, shape, shapes, 3, clipX, clipCell, hasFocus, off);
+        label(canvas, L"Shape", 27, modeRow, 55, 31, 14, paper, true);
+        segmented(canvas, shape, shapes, 3, clipX, modeRow, clipCell, hasFocus, off);
         const bool activeKnee = enabled(knee);
         const double widthValue = controlValue(knee);
         wchar_t kneeText[24];
         swprintf_s(kneeText, L"%.1f%%", widthValue * 100);
         const auto saved = canvas.Save();
-        canvas.TranslateTransform(212.f, modeRow + 15.f);
+        canvas.TranslateTransform(kneeX, modeRow + 15.f);
         canvas.ScaleTransform(0.34f, 0.34f);
         knob(canvas, 0, 0, static_cast<float>(widthValue), hasFocus && focused == knee,
              off || !activeKnee, mint);
         canvas.Restore(saved);
         label(canvas, !activeKnee ? L"—" : widthValue == 0 ? L"Hard" : kneeText,
-              231, modeRow, 49, 30, 12, activeKnee && !off ? mint : muted, true, true);
-        finish(canvas, RectF(282, modeRow, 66, 31), 8,
+              kneeX + 21, modeRow, 59, 31, 13, activeKnee && !off ? mint : muted, true, true);
+        finish(canvas, curveButton, 8,
                curveVisible ? Color(128, 214, 194) : Color(45, 61, 60),
                curveVisible ? Color(95, 183, 166) : ink, hasFocus && focused == showCurve ? mint : railEdge);
-        label(canvas, L"Curve", 282, modeRow, 66, 31, 13, curveVisible ? ink : paper, true, true);
+        const Color curveInk = curveVisible ? ink : paper;
+        Pen trace(curveInk, 1.6f);
+        trace.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+        const float x = curveButton.X + 19, y = curveButton.Y + 22;
+        canvas.DrawBezier(&trace, x, y, x + 13, y - 13, x + 10, y - 13, x + 20, y - 13);
+        label(canvas, L"Curve", curveButton.X + 42, modeRow, 55, 31, 13, curveInk, true, true);
+    }
+
+    void drawSampling(Graphics& canvas, bool hasFocus, bool off)
+    {
+        const wchar_t* const modes[] { L"Off", L"2×", L"4×" };
         const bool tracking = displayed[zeroLatency] >= 0.5;
-        finish(canvas, RectF(350, modeRow, 73, 31), 8,
+        finish(canvas, RectF(rightX, responseTop, rightWidth, 43), 9, Color(41, 56, 56), Color(29, 43, 45), railEdge);
+        finish(canvas, trackingButton, 8,
                tracking ? Color(128, 214, 194) : Color(45, 61, 60),
                tracking ? Color(95, 183, 166) : ink, hasFocus && focused == zeroLatency ? mint : railEdge);
-        label(canvas, L"Zero Lat.", 350, modeRow, 73, 31, 12, tracking ? ink : paper, true, true);
-        segmented(canvas, oversampling, modes, 3, osX, osCell, hasFocus && !tracking, off || tracking);
+        label(canvas, L"Zero Latency", trackingButton.X, trackingButton.Y, trackingButton.Width, trackingButton.Height,
+              13, tracking ? ink : paper, true, true);
+        label(canvas, L"Oversampling", 312, trackingButton.Y, 114, 31, 13, tracking ? muted : paper, true, true);
+        segmented(canvas, oversampling, modes, 3, osX, trackingButton.Y, osCell, hasFocus && !tracking, off || tracking);
     }
 
     void drawTransfer(Graphics& canvas, bool off) const
@@ -939,9 +962,9 @@ private:
     void drawCuts(Graphics& canvas, bool hasFocus, bool off)
     {
         const float cutCenterY = cutTop + 29;
-        finish(canvas, RectF(16, cutTop, 134, 58), 9, Color(46, 60, 59), Color(36, 49, 49), railEdge);
-        finish(canvas, RectF(156, cutTop, 428, 58), 9, Color(46, 60, 59), Color(36, 49, 49), railEdge);
-        label(canvas, L"Filters", 174, cutTop, 90, 58, 13, paper, true);
+        finish(canvas, RectF(leftX, cutTop, leftWidth, 58), 9, Color(46, 60, 59), Color(36, 49, 49), railEdge);
+        finish(canvas, RectF(rightX, cutTop, rightWidth, 58), 9, Color(46, 60, 59), Color(36, 49, 49), railEdge);
+        label(canvas, L"Filters", 201, cutTop, 68, 58, 13, paper, true);
         for (const auto& cut : cutKnobs) {
             const double n = displayed[cut.id];
             const bool active = cut.id == bias || cutEnabled(cut.id, n);
@@ -1077,6 +1100,7 @@ private:
             canvas.TranslateTransform(0.f, float(curveHeight()));
         }
         drawCuts(canvas, hasFocus, off);
+        drawSampling(canvas, hasFocus, off);
         drawResponse(canvas, hasFocus, off);
         Graphics target(dc);
         target.DrawImage(&buffer, 0, 0, area.right, area.bottom);
