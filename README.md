@@ -29,6 +29,10 @@ When upgrading from an earlier name, move the previous bundle out of your DAW’
 
 The Windows VST3 is a folder bundle. Copy the entire `PeakShifter.vst3` folder into `C:\Program Files\Common Files\VST3` and rescan the plug-ins in your DAW.
 
-See [Building.txt](Building.txt) for the build and test commands and [Readme.txt](Readme.txt) for installation and setup.
+Version 0.10.1 updates licensing and packaging. Audio processing, controls and saved sessions are unchanged from 0.10.0.
+
+[Download the 0.10.1 corresponding source](https://github.com/raphael-foliveira/PeakShifter/releases/download/v0.10.1/PeakShifter-0.10.1-Corresponding-Source.zip) with the SDK sources needed for the Windows build. See [Building.txt](Building.txt) for build and test commands and [Readme.txt](Readme.txt) for installation and setup.
+
+PeakShifter is distributed under the [GNU AGPL v3](LICENSE) without warranty. See [third-party notices](THIRD-PARTY-NOTICES.txt) for dependency revisions and licenses.
 
 Current releases are Windows-only. macOS VST3 and AU distribution is paused. Earlier Mac previews remain available in the release history.

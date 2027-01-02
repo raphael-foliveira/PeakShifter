@@ -1,5 +1,13 @@
-PeakShifter 0.10.0 by DundasDSP
+PeakShifter 0.10.1 by DundasDSP
 Windows x64 VST3 audio effect
+
+This maintenance release updates licensing and packaging. Processing,
+controls, presets and project recall are unchanged from 0.10.0.
+
+PeakShifter is distributed under GNU AGPL v3 without warranty. See LICENSE
+and THIRD-PARTY-NOTICES.txt. Building.txt explains how to build and test it.
+Download the corresponding source including the SDK build inputs at
+https://github.com/raphael-foliveira/PeakShifter/releases/download/v0.10.1/PeakShifter-0.10.1-Corresponding-Source.zip
 
 INSTALL
 
