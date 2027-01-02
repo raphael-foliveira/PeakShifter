@@ -5,13 +5,13 @@ with C++ and the Windows SDK. Run the commands from the PeakShifter folder.
 
 For the corresponding source ZIP, extract to a short writable path. Keep
 PeakShifter and vst3sdk side by side. The required SDK sources are included.
-Skip the git clone command and use -DVST3_SDK_PATH=../vst3sdk below.
+Skip the git clone command and use "-DVST3_SDK_PATH=../vst3sdk" below.
 
 For a Git checkout, obtain Steinberg's SDK with its submodules. The pinned
 revisions and licenses are in THIRD-PARTY-NOTICES.txt.
 
 git clone --recursive --branch v3.8.0_build_66 https://github.com/steinbergmedia/vst3sdk.git
-cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DVST3_SDK_PATH=./vst3sdk
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64 "-DVST3_SDK_PATH=./vst3sdk"
 cmake --build build --config Release --target PeakShifter PeakShifterDspTests PeakShifterEditorWinTests --parallel 1
 ctest --test-dir build -C Release --output-on-failure
 
